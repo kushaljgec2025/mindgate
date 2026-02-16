@@ -25,7 +25,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { sampleQuestions, streams, topics } from "../(data)/staticData"; // Adjust the import path as necessary
-import { generateAIQuestions } from "../../../utils/AIModel";
+// import { generateAIQuestions } from "../../../utils/AIModel";
 import useZustandStore from "../../app/store/quizZustandStore";
 import Header from "../_components/Header/page";
 // Importing sample questions for testing
@@ -41,7 +41,7 @@ export default function PracticePage() {
   const handleTopicToggle = (topic: string) => {
     setSelectedTopics((prev) =>
       // if the topic is already icluded then remove it from the list  and if its not in the list then add it to the list
-      prev.includes(topic) ? prev.filter((t) => t !== topic) : [...prev, topic]
+      prev.includes(topic) ? prev.filter((t) => t !== topic) : [...prev, topic],
     );
   };
 
@@ -76,18 +76,38 @@ export default function PracticePage() {
     };
     console.log("Generating questions...");
     try {
-      const response = await generateAIQuestions(config);
-      if (response) {
-        const jsonObject = JSON.parse(response);
-        setQuestions(jsonObject); // Update Zustand
-        router.push("/quiz"); // Navigate AFTER setting questions
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(config),
+      });
+
+      console.log("Status:", res.status);
+
+      if (!res.ok) {
+        const errorText = await res.text();
+        console.log("Server error response:", errorText);
+        throw new Error("Failed to generate questions");
       }
-    } catch (error) {
-      console.error("Error generating questions:", error);
-    } finally {
+
+      const response = await res.json();
+      console.log("API response:", response);
+
+      if (!Array.isArray(response) || response.length === 0) {
+        console.log("Invalid format received:", response);
+        throw new Error("Invalid questions received");
+      }
+
+      setQuestions(response);
+      router.push("/quiz");
       showToast("Questions generated successfully!", "success");
+    } catch (error) {
+      console.error("FULL ERROR:", error);
+      showToast("Failed to generate questions catch", "error");
+    } finally {
       setLoading(false);
     }
+
     // setQuestions(sampleQuestions);
     // router.push("/quiz");
   };
@@ -183,7 +203,7 @@ export default function PracticePage() {
                         >
                           {topic}
                         </Button>
-                      )
+                      ),
                     )}
                   </div>
                 </CardContent>

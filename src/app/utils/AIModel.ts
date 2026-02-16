@@ -7,9 +7,9 @@ export const generateAIQuestions = async (config: {
   questionCount: number;
 }) => {
   const ai = new GoogleGenAI({
-    apiKey: "AIzaSyB10BE11wLqBmYy86BJTTm9jD1wouOynuQ",
+    apiKey: process.env.GEMINI_API_KEY,
   });
-
+  console.log("KEY:", process.env.GEMINI_API_KEY);
   const response = await ai.models.generateContent({
     model: "gemini-2.5-flash",
     contents: `
@@ -79,5 +79,9 @@ Ensure the output is strictly in JSON format with no extra commentary.
     },
   });
 
-  return response.text;
+  if (!response.text) {
+    throw new Error("Empty response from Gemini");
+  }
+
+  return JSON.parse(response.text);
 };
