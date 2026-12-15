@@ -1,7 +1,7 @@
 import { createClerkClient } from "@clerk/backend";
 
 const clerkClient = createClerkClient({
-  secretKey: process.env.NEXT_PUBLIC_CLERK_SECRET_KEY,
+  secretKey: process.env.CLERK_SECRET_KEY,
 });
 
 export const getFullUserList = async () => {
