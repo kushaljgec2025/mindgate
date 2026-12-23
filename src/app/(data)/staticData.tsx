@@ -141,6 +141,35 @@ const sampleQuestions = [
   },
 ];
 
+import type { Question } from "@/lib/question-types";
 import { csGateQuestions } from "./csQuestions";
+import { eceGateQuestions } from "./eceQuestions";
+import { eeGateQuestions } from "./eeQuestions";
+import { meGateQuestions } from "./meQuestions";
+import { ceGateQuestions } from "./ceQuestions";
+import { cheGateQuestions } from "./cheQuestions";
+import { inGateQuestions } from "./inQuestions";
 
-export { streams, topics, sampleQuestions, csGateQuestions };
+const branchQuestionBanks: Record<string, Question[]> = {
+  "Computer Science": csGateQuestions,
+  "Electronics & Communication": eceGateQuestions,
+  "Electrical Engineering": eeGateQuestions,
+  "Mechanical Engineering": meGateQuestions,
+  "Civil Engineering": ceGateQuestions,
+  "Chemical Engineering": cheGateQuestions,
+  "Instrumentation Engineering": inGateQuestions,
+};
+
+export {
+  streams,
+  topics,
+  sampleQuestions,
+  csGateQuestions,
+  eceGateQuestions,
+  eeGateQuestions,
+  meGateQuestions,
+  ceGateQuestions,
+  cheGateQuestions,
+  inGateQuestions,
+  branchQuestionBanks,
+};
