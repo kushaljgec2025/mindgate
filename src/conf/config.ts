@@ -8,6 +8,11 @@ const conf = {
   appwriteCollectionUserDetails: String(
     process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_USER_DETAILS!
   ),
+  // Optional: used for pre-uploaded PYQ diagram images & saved question bank
+  appwriteCollectionQuestions:
+    process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_QUESTIONS || "",
+  appwriteBucketDiagrams:
+    process.env.NEXT_PUBLIC_APPWRITE_BUCKET_DIAGRAMS || "",
 };
 
 export default conf;
