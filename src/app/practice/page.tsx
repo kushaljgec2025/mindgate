@@ -28,7 +28,7 @@ import {
   sampleQuestions,
   streams,
   topics,
-  csGateQuestions,
+  branchQuestionBanks,
 } from "../(data)/staticData"; // Adjust the import path as necessary
 // import { generateAIQuestions } from "../../../utils/AIModel";
 import useZustandStore from "../../app/store/quizZustandStore";
@@ -117,14 +117,19 @@ export default function PracticePage() {
     // router.push("/quiz");
   };
 
-  const startCSQuestionBank = () => {
+  const activeBank = selectedStream
+    ? branchQuestionBanks[selectedStream] || []
+    : [];
+
+  const startBranchQuestionBank = () => {
+    if (activeBank.length === 0) return;
+
     const filteredByTopic =
       selectedTopics.length > 0
-        ? csGateQuestions.filter((q) => selectedTopics.includes(q.topic))
-        : csGateQuestions;
+        ? activeBank.filter((q) => selectedTopics.includes(q.topic))
+        : activeBank;
 
-    const pool =
-      filteredByTopic.length > 0 ? filteredByTopic : csGateQuestions;
+    const pool = filteredByTopic.length > 0 ? filteredByTopic : activeBank;
 
     // Sort matching difficulty first while keeping diagram questions handy
     const targetDifficulty = getDifficultyLabel(difficulty[0]);
@@ -139,7 +144,7 @@ export default function PracticePage() {
 
     const selected = sorted.slice(0, questionCount[0]);
     setQuestions(selected);
-    toast.success(`Loaded ${selected.length} CS GATE questions!`);
+    toast.success(`Loaded ${selected.length} ${selectedStream} GATE questions!`);
     router.push("/quiz");
   };
 
@@ -419,22 +424,20 @@ export default function PracticePage() {
               )}
             </Button>
 
-            {selectedStream === "Computer Science" && (
+            {selectedStream && activeBank.length > 0 && (
               <div className="space-y-2">
                 <Button
                   variant="outline"
                   className="w-full bg-gray-800 border-amber-500/40 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
                   disabled={loading}
-                  onClick={startCSQuestionBank}
+                  onClick={startBranchQuestionBank}
                 >
-                  Practice CS Question Bank (Instant)
+                  Practice Question Bank (Instant)
                 </Button>
                 <p className="text-xs text-gray-400 text-center">
-                  Includes {csGateQuestions.length} curated GATE CS questions (
-                  {
-                    csGateQuestions.filter((q) => q.diagramSvg || q.imageUrl)
-                      .length
-                  }{" "}
+                  Includes {activeBank.length} curated {selectedStream} GATE
+                  questions (
+                  {activeBank.filter((q) => q.diagramSvg || q.imageUrl).length}{" "}
                   with pre-built diagrams, zero load delay).
                 </p>
               </div>
