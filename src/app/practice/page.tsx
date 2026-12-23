@@ -24,7 +24,12 @@ import { ArrowLeft, Brain, Settings } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { sampleQuestions, streams, topics } from "../(data)/staticData"; // Adjust the import path as necessary
+import {
+  sampleQuestions,
+  streams,
+  topics,
+  csGateQuestions,
+} from "../(data)/staticData"; // Adjust the import path as necessary
 // import { generateAIQuestions } from "../../../utils/AIModel";
 import useZustandStore from "../../app/store/quizZustandStore";
 import Header from "../_components/Header/page";
@@ -110,6 +115,32 @@ export default function PracticePage() {
 
     // setQuestions(sampleQuestions);
     // router.push("/quiz");
+  };
+
+  const startCSQuestionBank = () => {
+    const filteredByTopic =
+      selectedTopics.length > 0
+        ? csGateQuestions.filter((q) => selectedTopics.includes(q.topic))
+        : csGateQuestions;
+
+    const pool =
+      filteredByTopic.length > 0 ? filteredByTopic : csGateQuestions;
+
+    // Sort matching difficulty first while keeping diagram questions handy
+    const targetDifficulty = getDifficultyLabel(difficulty[0]);
+    const sorted = [...pool].sort((a, b) => {
+      const diffScoreA = a.difficulty === targetDifficulty ? 0 : 1;
+      const diffScoreB = b.difficulty === targetDifficulty ? 0 : 1;
+      if (diffScoreA !== diffScoreB) return diffScoreA - diffScoreB;
+      const diagScoreA = a.diagramSvg || a.imageUrl ? 0 : 1;
+      const diagScoreB = b.diagramSvg || b.imageUrl ? 0 : 1;
+      return diagScoreA - diagScoreB;
+    });
+
+    const selected = sorted.slice(0, questionCount[0]);
+    setQuestions(selected);
+    toast.success(`Loaded ${selected.length} CS GATE questions!`);
+    router.push("/quiz");
   };
 
   return (
@@ -387,6 +418,27 @@ export default function PracticePage() {
                 "Start Practice Session"
               )}
             </Button>
+
+            {selectedStream === "Computer Science" && (
+              <div className="space-y-2">
+                <Button
+                  variant="outline"
+                  className="w-full bg-gray-800 border-amber-500/40 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
+                  disabled={loading}
+                  onClick={startCSQuestionBank}
+                >
+                  Practice CS Question Bank (Instant)
+                </Button>
+                <p className="text-xs text-gray-400 text-center">
+                  Includes {csGateQuestions.length} curated GATE CS questions (
+                  {
+                    csGateQuestions.filter((q) => q.diagramSvg || q.imageUrl)
+                      .length
+                  }{" "}
+                  with pre-built diagrams, zero load delay).
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>

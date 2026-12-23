@@ -141,4 +141,6 @@ const sampleQuestions = [
   },
 ];
 
-export { streams, topics, sampleQuestions };
+import { csGateQuestions } from "./csQuestions";
+
+export { streams, topics, sampleQuestions, csGateQuestions };
