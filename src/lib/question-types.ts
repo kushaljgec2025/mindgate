@@ -13,6 +13,8 @@ export type Question = {
   imageUrl?: string | null;
   /** Inline SVG diagram markup (pre-built or generated on demand by AI) */
   diagramSvg?: string | null;
-  /** Optional flag: set to false to hide the on-demand "Generate Diagram" button */
+  /** True only when the question genuinely requires a diagram/image (like GATE image-based questions) */
+  requiresDiagram?: boolean;
+  /** Optional override: explicitly allow/hide the on-demand "Generate Diagram" button */
   allowDiagramGen?: boolean;
 };
