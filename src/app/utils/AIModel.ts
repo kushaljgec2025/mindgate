@@ -12,13 +12,12 @@ export const generateAIQuestions = async (config: {
   });
   console.log("KEY:", process.env.GEMINI_API_KEY);
   const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     contents: `
 You are an expert in generating GATE exam preparation content. 
 
-Generate ${
-      config.questionCount
-    } high-quality multiple-choice questions based on **previous year GATE questions**. 
+Generate ${config.questionCount
+      } high-quality multiple-choice questions based on **previous year GATE questions**. 
 
 Focus on the following parameters:
 
