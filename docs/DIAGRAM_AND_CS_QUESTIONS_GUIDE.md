@@ -125,48 +125,9 @@ To add another branch (e.g., ECE, EE, ME):
 
 ---
 
-## 7. Expansion to All 7 GATE Branches
+## 7. Security Note on Existing Code
 
-The exact same architecture (`Question` type + pre-built dark-theme SVGs + on-demand AI diagram fallback) has now been rolled out across **every engineering branch** defined in `src/app/(data)/staticData.tsx` — **104 curated questions** total (**31 with pre-built inline SVGs**, **73 ready for on-demand AI diagram generation**).
-
-### Branch Coverage Matrix
-
-| Branch (`streams`) | Data File | Total Questions | Pre-Built SVGs | On-Demand AI Diagram | Diagram Topics Included |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **Computer Science** | `src/app/(data)/csQuestions.ts` | 20 | 7 | 13 | Logic circuit, BST, MST graph, DFA, Deadlock RAG, Network domains, 5-stage CPU pipeline |
-| **Electronics & Communication** | `src/app/(data)/eceQuestions.ts` | 14 | 4 | 10 | Inverting op-amp, unity-feedback control block, series-parallel resistors, NAND gate |
-| **Electrical Engineering** | `src/app/(data)/eeQuestions.ts` | 14 | 4 | 10 | DC voltage divider, ideal 1-φ transformer, 2nd-order damping curves, half-wave rectifier |
-| **Mechanical Engineering** | `src/app/(data)/meQuestions.ts` | 14 | 4 | 10 | Simply supported beam, Carnot P-V cycle, block friction FBD, converging pipe flow |
-| **Civil Engineering** | `src/app/(data)/ceQuestions.ts` | 14 | 4 | 10 | Cantilever beam, soil 3-phase diagram, open rectangular channel, WCB compass bearing |
-| **Chemical Engineering** | `src/app/(data)/cheQuestions.ts` | 14 | 4 | 10 | Composite wall conduction, steady-state mixer, feedback control loop, CSTR vs PFR |
-| **Instrumentation Engineering** | `src/app/(data)/inQuestions.ts` | 14 | 4 | 10 | Wheatstone bridge, series RC circuit, LVDT null position, non-inverting op-amp |
-| **Total** | **7 branch files** | **104** | **31** | **73** | **All topics in `staticData.tsx` covered** |
-
-### Additional Files Added / Updated for Multi-Branch Support
-
-| File | Change | What Stayed Identical |
-| :--- | :--- | :--- |
-| `src/app/(data)/eceQuestions.ts` | New curated ECE question bank (14 Qs, 4 SVGs). | — |
-| `src/app/(data)/eeQuestions.ts` | New curated EE question bank (14 Qs, 4 SVGs). | — |
-| `src/app/(data)/meQuestions.ts` | New curated ME question bank (14 Qs, 4 SVGs). | — |
-| `src/app/(data)/ceQuestions.ts` | New curated CE question bank (14 Qs, 4 SVGs). | — |
-| `src/app/(data)/cheQuestions.ts` | New curated ChE question bank (14 Qs, 4 SVGs). | — |
-| `src/app/(data)/inQuestions.ts` | New curated IN question bank (14 Qs, 4 SVGs). | — |
-| `src/app/(data)/staticData.tsx` | Imported and re-exported all 7 branch banks plus a `branchQuestionBanks: Record<string, Question[]>` lookup map. | `streams`, `topics`, and `sampleQuestions` unchanged. |
-| `src/app/practice/page.tsx` | Generalized `startCSQuestionBank()` into `startBranchQuestionBank()` using `branchQuestionBanks[selectedStream]`; updated button label to **"Practice Question Bank (Instant)"** and dynamically displays the question & diagram counts for the selected branch. | Original AI **"Start Practice Session"** button and `/api/generate` flow unchanged. |
-
-### How Students Use Any Branch
-1. Open `/practice`.
-2. Choose **any** of the 7 Engineering Streams.
-3. Optionally select topics, difficulty, and question count.
-4. Click **"Practice Question Bank (Instant)"** to load curated questions (with pre-built SVGs first) in **0 ms**, or click **"Start Practice Session"** for the original Gemini AI question generator.
-5. Inside `/quiz`, questions with `imageUrl` or `diagramSvg` render immediately with click-to-zoom; questions without a diagram show the non-blocking **"Generate Diagram (AI)"** button (cached in Zustand across Previous/Next).
-
----
-
-## 8. Security Note on Existing Code
-
-While reviewing `src/app/utils/AIModel.ts`, note that line 13 currently has:
+While reviewing `src/app/utils/AIModel.ts`, note that line 12 currently has:
 ```ts
 console.log("KEY:", process.env.GEMINI_API_KEY);
 ```
