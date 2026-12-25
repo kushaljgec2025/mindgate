@@ -437,10 +437,8 @@ export default function PracticePage() {
                 <p className="text-xs text-gray-400 text-center">
                   Includes {activeBank.length} curated {selectedStream} GATE
                   questions (
-                  {activeBank.filter((q) => q.requiresDiagram).length}{" "}
-                  image-based with required diagrams,{" "}
-                  {activeBank.filter((q) => !q.requiresDiagram).length}{" "}
-                  text-only).
+                  {activeBank.filter((q) => q.diagramSvg || q.imageUrl).length}{" "}
+                  with pre-built diagrams, zero load delay).
                 </p>
               </div>
             )}

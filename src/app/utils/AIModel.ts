@@ -27,16 +27,10 @@ Focus on the following parameters:
 - **Difficulty Level:** ${config.difficulty}
 - **Format:** Each question should include:
   1. The question text
-  2. \`requiresDiagram\`: set to \`true\` **ONLY** if the question genuinely needs a visual diagram/image to be solved (like GATE image-based questions: logic circuits, BST/heaps, graphs, DFA/NFA automata, ER diagrams, deadlock RAG, CPU pipeline timing, op-amp/RLC/transformer circuits, beams/FBDs, P-V/T-S cycles, control block diagrams, bridges, etc.). Set to \`false\` for pure theory, formulas, definitions, or text/math-only questions.
-  3. \`diagramSvg\`:
-     - If \`requiresDiagram\` is \`true\`: provide a **clean, concise, self-contained inline SVG** matching the question (\`<svg viewBox="0 0 600 240" xmlns="http://www.w3.org/2000/svg">...</svg>\`, transparent background, dark-mode high-contrast strokes \`#e5e7eb\`, amber accents \`#f59e0b\`, blue accents \`#60a5fa\`, node fills \`#1f2937\`, readable \`sans-serif\` labels 12px–15px, NO \`<script>\`, NO \`<foreignObject>\`, NO external URLs, and do NOT spoil the final answer on the diagram). Make sure the question text refers to the diagram (e.g., "shown below").
-     - If \`requiresDiagram\` is \`false\`: set \`diagramSvg\` strictly to \`null\`. Do NOT generate a diagram when it is not needed.
-  4. Four options (clearly marked)
-  5. The correct answer index (0-based)
-  6. A clear and concise explanation
-  7. Topic and difficulty level
-
-Do NOT force diagrams onto every question — only include diagram-based questions where a diagram is naturally required for the selected topics (typically 20%–35% of questions for diagram-heavy topics, and fewer or 0 for pure theory/math topics).
+  2. Four options (clearly marked)
+  3. The correct answer index (0-based)
+  4. A clear and concise explanation
+  5. Topic and difficulty level
 
 Return the response as a **valid JSON array**.
 Make sure the questions are original but inspired by the type and style of previous GATE exam questions.
@@ -51,11 +45,6 @@ Ensure the output is strictly in JSON format with no extra commentary.
           properties: {
             id: { type: Type.INTEGER },
             question: { type: Type.STRING },
-            requiresDiagram: { type: Type.BOOLEAN },
-            diagramSvg: {
-              type: Type.STRING,
-              nullable: true,
-            },
             options: {
               type: Type.ARRAY,
               items: { type: Type.STRING },
@@ -71,8 +60,6 @@ Ensure the output is strictly in JSON format with no extra commentary.
           required: [
             "id",
             "question",
-            "requiresDiagram",
-            "diagramSvg",
             "options",
             "correct",
             "explanation",
@@ -82,8 +69,6 @@ Ensure the output is strictly in JSON format with no extra commentary.
           propertyOrdering: [
             "id",
             "question",
-            "requiresDiagram",
-            "diagramSvg",
             "options",
             "correct",
             "explanation",
@@ -99,62 +84,7 @@ Ensure the output is strictly in JSON format with no extra commentary.
     throw new Error("Empty response from Gemini");
   }
 
-  const rawQuestions = JSON.parse(response.text) as Array<{
-    id: number;
-    question: string;
-    requiresDiagram?: boolean;
-    diagramSvg?: string | null;
-    options: string[];
-    correct: number;
-    explanation: string;
-    topic: string;
-    difficulty: "Easy" | "Medium" | "Hard";
-  }>;
-
-  // Enforce strict GATE image-based rule:
-  // - Non-image-based questions never get a diagram.
-  // - Image-based questions (`requiresDiagram: true`) always get a sanitized SVG;
-  //   if Gemini omitted or broke an SVG for one, attempt targeted generation.
-  const normalized = await Promise.all(
-    rawQuestions.map(async (q) => {
-      if (!q.requiresDiagram) {
-        return {
-          ...q,
-          requiresDiagram: false,
-          diagramSvg: null,
-          allowDiagramGen: false,
-        };
-      }
-
-      let cleanSvg = sanitizeSvg(q.diagramSvg);
-
-      if (!cleanSvg) {
-        try {
-          const fallback = await generateQuestionDiagram({
-            question: q.question,
-            options: q.options,
-            topic: q.topic,
-          });
-          cleanSvg = sanitizeSvg(fallback.diagramSvg);
-        } catch (err) {
-          console.error(
-            `Fallback diagram generation failed for question ${q.id}:`,
-            err,
-          );
-          cleanSvg = null;
-        }
-      }
-
-      return {
-        ...q,
-        requiresDiagram: true,
-        diagramSvg: cleanSvg,
-        allowDiagramGen: !cleanSvg,
-      };
-    }),
-  );
-
-  return normalized;
+  return JSON.parse(response.text);
 };
 
 export const generateQuestionDiagram = async (input: {

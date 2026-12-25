@@ -150,29 +150,14 @@ import { ceGateQuestions } from "./ceQuestions";
 import { cheGateQuestions } from "./cheQuestions";
 import { inGateQuestions } from "./inQuestions";
 
-/**
- * Ensure every curated question explicitly marks whether it is image-based:
- * - Questions with a pre-built `diagramSvg` or `imageUrl` -> requiresDiagram: true
- * - Text/math-only questions -> requiresDiagram: false, allowDiagramGen: false
- */
-const withDiagramFlag = (questions: Question[]): Question[] =>
-  questions.map((q) => {
-    const hasVisual = Boolean(q.diagramSvg || q.imageUrl);
-    return {
-      ...q,
-      requiresDiagram: q.requiresDiagram ?? hasVisual,
-      allowDiagramGen: q.allowDiagramGen ?? false,
-    };
-  });
-
 const branchQuestionBanks: Record<string, Question[]> = {
-  "Computer Science": withDiagramFlag(csGateQuestions),
-  "Electronics & Communication": withDiagramFlag(eceGateQuestions),
-  "Electrical Engineering": withDiagramFlag(eeGateQuestions),
-  "Mechanical Engineering": withDiagramFlag(meGateQuestions),
-  "Civil Engineering": withDiagramFlag(ceGateQuestions),
-  "Chemical Engineering": withDiagramFlag(cheGateQuestions),
-  "Instrumentation Engineering": withDiagramFlag(inGateQuestions),
+  "Computer Science": csGateQuestions,
+  "Electronics & Communication": eceGateQuestions,
+  "Electrical Engineering": eeGateQuestions,
+  "Mechanical Engineering": meGateQuestions,
+  "Civil Engineering": ceGateQuestions,
+  "Chemical Engineering": cheGateQuestions,
+  "Instrumentation Engineering": inGateQuestions,
 };
 
 export {

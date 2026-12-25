@@ -14,6 +14,7 @@ import { BookOpen, Brain, Clock, Target, Trophy, Zap } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import Header from "../_components/Header/page";
+import appwriteServices from "@/appwrite/config";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUser } from "@clerk/nextjs";
 import useZustandStore from "../store/quizZustandStore";
@@ -58,26 +59,22 @@ export default function Dashboard() {
 
     const fetchStats = async () => {
       try {
-        const res = await fetch("/api/user-stats", { cache: "no-store" });
-        if (!res.ok) {
-          throw new Error(`Failed to fetch stats (${res.status})`);
-        }
-        const data = await res.json();
-        const userStats = data?.stats;
-        const attempted = Number(userStats?.question_attempted || 0);
-        const corrected = Number(userStats?.question_corrected || 0);
+        const userStats = await appwriteServices.getUserStats(user?.id);
         setStats({
-          questionsAttempted: attempted,
-          correctAnswers: corrected,
-          accuracy:
-            attempted > 0 && corrected > 0
-              ? Math.round((corrected / attempted) * 100)
-              : 0,
-          testattempted: Number(userStats?.test_attempted || 0),
-          rank: Number(userStats?.global_rank || 0),
+          questionsAttempted: userStats?.question_attempted || 0,
+          correctAnswers: userStats?.question_corrected || 0,
+          accuracy: userStats?.question_corrected
+            ? Math.round(
+                (userStats?.question_corrected /
+                  userStats?.question_attempted) *
+                  100
+              )
+            : 0,
+          testattempted: userStats?.test_attempted || 0,
+          rank: userStats?.global_rank || 0,
         });
       } catch (error) {
-        console.warn("Unable to load user stats:", error);
+        console.error("Error fetching stats:", error);
       } finally {
         setLoading(false);
       }
@@ -272,19 +269,6 @@ export default function Dashboard() {
                   Browse Papers
                 </Button>
               </Link>
-              <a
-                href="https://gate2027.iitm.ac.in/mock_test_links"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block mt-2"
-              >
-                <Button
-                  variant="outline"
-                  className="w-full bg-gray-800 border-blue-500/40 text-blue-300 hover:bg-gray-700 hover:text-blue-200"
-                >
-                  Official GATE 2027 Mock Test Links
-                </Button>
-              </a>
             </CardContent>
           </Card>
         </div>

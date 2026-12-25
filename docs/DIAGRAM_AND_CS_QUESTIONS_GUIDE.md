@@ -164,52 +164,7 @@ The exact same architecture (`Question` type + pre-built dark-theme SVGs + on-de
 
 ---
 
-## 8. Strict GATE Image-Based Question Mode (Latest Update)
-
-Updated the entire codebase so MindGate matches the **real GATE exam** behavior:
-- **Image-based questions (`requiresDiagram: true`)** arrive **with their required diagram/image already attached** (no blank slots).
-- **Non-image-based questions (`requiresDiagram: false`)** have **NO image generated, NO empty diagram box, and NO unnecessary "Generate Diagram" button**.
-
-### Exact Changes Made
-
-| File | What Changed |
-| :--- | :--- |
-| `src/lib/question-types.ts` | Added `requiresDiagram?: boolean` to `Question` (kept `allowDiagramGen?: boolean` as an optional override). |
-| `src/app/utils/AIModel.ts` | Updated `generateAIQuestions()` prompt and `responseSchema` to return `requiresDiagram` and nullable `diagramSvg`: generates a dark-theme SVG **only** when `requiresDiagram: true` (typically 20%–35% of diagram-friendly topics), forces `diagramSvg: null` and `allowDiagramGen: false` when `requiresDiagram: false`, and runs a targeted server-side fallback via `generateQuestionDiagram()` only if an image-based question's SVG came back missing/invalid. |
-| `src/app/(data)/staticData.tsx` | Added `withDiagramFlag()` helper inside `branchQuestionBanks` so all 31 pre-built diagram questions across all 7 branches get `requiresDiagram: true` and all 73 text/math-only questions get `requiresDiagram: false, allowDiagramGen: false`. |
-| `src/app/quiz/QuizPageInner.tsx` | Shows an **`Image-Based`** badge on image-based questions; renders `imageUrl` or `diagramSvg` immediately with click-to-zoom; shows the **"Generate Diagram (AI)"** retry button **only** if `requiresDiagram === true` (or `allowDiagramGen === true`) and the diagram is missing; renders **nothing** for non-image-based questions. |
-| `src/app/practice/page.tsx` | Updated the summary line under **"Practice Question Bank (Instant)"** to show the exact split of image-based vs. text-only questions for the selected branch. |
-
----
-
-## 9. End-of-Quiz Explanations, Appwrite Exception Fix & Official GATE Link
-
-### A. Compact Quiz Completed Dashboard, Skip Option & Per-Question Explanations (`src/app/quiz/QuizPageInner.tsx`)
-- **During the quiz:** No score, no explanation card, and no green/red answer reveal appear alongside the question. Header shows `Attempted: X/Y` (and `Skipped` count when applicable). Added a **`Skip`** button alongside **Previous** and **Next Question / Submit & Finish Quiz** so students can skip questions cleanly without recording an answer.
-- **After final submission (`showResult === true`):**
-  - Displays a **LeetCode-style metrics dashboard** with a circular SVG donut ring and progress bars for **Test Score** (strictly calculated on **correct questions**), **Total Submission**, **Attempted** (split into Correct / Incorrect), and **Not Attempted / Skipped**.
-  - Keeps **one compact Question Breakdown list** inside the summary card (no duplicate stacked section below). Each row has an **`Explain`** button at its right end; clicking **`Explain`** expands **only that question's** details directly underneath (question text, Your Answer vs. Correct Answer, **`Image Reference`** diagram with click-to-zoom for image-based questions, and the explanation).
-
-### B. Appwrite Exception Fix
-Root causes identified:
-1. `src/app/dashboard/page.tsx` called `appwriteServices.getUserStats(user.id)` directly from the browser — for any new user without a stats document, Appwrite returned HTTP `404` (`AppwriteException: Document with the requested ID could not be found.`).
-2. `src/appwrite/config.ts` used the experimental `databases.upsertDocument(...)` endpoint (flagged experimental in `appwrite@18.2.0`), and initialized the client even when env vars were missing.
-3. Because authentication uses **Clerk** (not Appwrite Account sessions), browser-side Appwrite calls execute as guests and fail with `401/403` when collection permissions restrict guest access.
-4. `src/conf/config.ts` wrapped unset env vars with `String(...)` (producing `"undefined"`) and did not fall back to `.env.local`'s `NEXT_PUBLIC_APPWRITE_STORAGE_ID`.
-
-Fixes applied:
-- **`src/conf/config.ts`:** Safely trims env values, defaults unset vars to `""`, and maps `appwriteBucketDiagrams` to `NEXT_PUBLIC_APPWRITE_BUCKET_DIAGRAMS || NEXT_PUBLIC_APPWRITE_STORAGE_ID || ""`.
-- **`src/appwrite/config.ts`:** Safely guards initialization, replaces experimental `upsertDocument` with standard `updateDocument` → `createDocument` on `404`, and makes `getUserStats()` return `null` on `404` instead of throwing.
-- **`src/app/api/user-stats/route.ts`:** New authenticated server route (`GET` / `POST`) using Clerk `auth()` + `node-appwrite` (`APPWRITE_API_KEY`) with `Databases` → `TablesDB` compatibility fallback and clean `404` handling.
-- **`src/app/dashboard/page.tsx` & `src/app/quiz/QuizPageInner.tsx`:** Switched user stats reads/writes to `/api/user-stats` with a once-only submission guard (`statsSubmittedRef`).
-
-### C. Official GATE 2027 Mock Test Links (`https://gate2027.iitm.ac.in/mock_test_links`)
-- All **104 existing curated questions** across all 7 branches (`31` image-based with SVGs, `73` text-only) are preserved unchanged.
-- The page `https://gate2027.iitm.ac.in/mock_test_links` hosts links to interactive CBT mock test interfaces (with dummy login and no official answer evaluation/downloadable JSON). Added an **Official GATE 2027 Mock Test Links** button on `/dashboard` under Previous Year Papers. To import exact past-year questions verbatim, download the official PDF(s) + answer key from the IIT Madras portal's Download section and place/share them so they can be parsed accurately.
-
----
-
-## 10. Security Note on Existing Code
+## 8. Security Note on Existing Code
 
 While reviewing `src/app/utils/AIModel.ts`, note that line 13 currently has:
 ```ts
