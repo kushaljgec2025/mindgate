@@ -4,12 +4,6 @@ const useZustandStore = create((set) => ({
     // Quiz-related state
     QuizQuestions: [],
     setQuizQuestions: (data) => set({ QuizQuestions: data }),
-    updateQuestionDiagram: (index, diagramSvg) =>
-        set((state) => ({
-            QuizQuestions: state.QuizQuestions.map((q, i) =>
-                i === index ? { ...q, diagramSvg } : q
-            ),
-        })),
 
     // User-related state
     userDetails: null,

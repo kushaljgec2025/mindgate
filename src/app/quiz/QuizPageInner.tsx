@@ -11,20 +11,22 @@ import {
   CheckCircle,
   Clock,
   Lightbulb,
-  Loader2,
-  Maximize2,
-  Sparkles,
   Trophy,
-  X,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect } from "react";
-import { toast } from "sonner";
 import Stopwatch from "../_components/Stopwatch";
 import appwriteServices from "@/appwrite/config";
-import type { Question } from "@/lib/question-types";
-import { sanitizeSvg } from "@/lib/sanitize-svg";
+
+type Question = {
+  question: string;
+  options: string[];
+  correct: number;
+  topic: string;
+  explanation: string;
+  difficulty: "Easy" | "Medium" | "Hard";
+};
 
 type UserStats = {
   userid: string;
@@ -40,75 +42,11 @@ export default function QuizPageInner() {
   const [showResult, setShowResult] = useState(false);
   const [score, setScore] = useState(0);
   const [showExplanation, setShowExplanation] = useState(false);
-  const [generatingDiagram, setGeneratingDiagram] = useState(false);
-  const [diagramZoomOpen, setDiagramZoomOpen] = useState(false);
 
   const quizQuestions: Question[] = useZustandStore(
     (state) => state.QuizQuestions
   );
-  const updateQuestionDiagram = useZustandStore(
-    (state) => state.updateQuestionDiagram
-  );
   const userDetails = useZustandStore((state) => state.userDetails);
-
-  // Prefetch the next question's raster image in the background to prevent exam delay
-  useEffect(() => {
-    const nextImageUrl = quizQuestions?.[currentQuestion + 1]?.imageUrl;
-    if (nextImageUrl && typeof window !== "undefined") {
-      const img = new window.Image();
-      img.src = nextImageUrl;
-    }
-  }, [currentQuestion, quizQuestions]);
-
-  // Close zoom modal on Escape key
-  useEffect(() => {
-    if (!diagramZoomOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDiagramZoomOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [diagramZoomOpen]);
-
-  const handleGenerateDiagram = async () => {
-    const activeQuestion = quizQuestions?.[currentQuestion];
-    if (!activeQuestion || activeQuestion.imageUrl || activeQuestion.diagramSvg) {
-      return;
-    }
-
-    setGeneratingDiagram(true);
-    try {
-      const res = await fetch("/api/generate-diagram", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          question: activeQuestion.question,
-          options: activeQuestion.options,
-          topic: activeQuestion.topic,
-          explanation: showExplanation ? activeQuestion.explanation : undefined,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error || "Failed to generate diagram");
-      }
-
-      const data = (await res.json()) as { diagramSvg?: string };
-      const cleanSvg = sanitizeSvg(data.diagramSvg);
-      if (!cleanSvg) {
-        throw new Error("Received invalid SVG diagram");
-      }
-
-      updateQuestionDiagram(currentQuestion, cleanSvg);
-      toast.success("Diagram generated!");
-    } catch (error) {
-      console.error("Diagram generation error:", error);
-      toast.error("Could not generate a diagram for this question.");
-    } finally {
-      setGeneratingDiagram(false);
-    }
-  };
 
   const handleAnswerSubmit = () => {
     const answerIndex = Number.parseInt(selectedAnswer);
@@ -315,81 +253,6 @@ export default function QuizPageInner() {
               <hr className="border-gray-600 my-4" />
               {question.question}
             </CardTitle>
-
-            {/* Diagram / Image Block (Priority: existing imageUrl > existing diagramSvg > on-demand button) */}
-            {question.imageUrl ? (
-              <div className="mt-4 p-3 rounded-lg bg-gray-900/80 border border-gray-700">
-                <div className="flex justify-end mb-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDiagramZoomOpen(true)}
-                    className="h-7 px-2 text-xs text-gray-300 hover:text-white"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5 mr-1" />
-                    Expand
-                  </Button>
-                </div>
-                <div className="flex justify-center">
-                  <img
-                    src={question.imageUrl}
-                    alt={`Diagram for ${question.topic} question`}
-                    className="max-h-72 rounded object-contain bg-white/95 p-2 cursor-zoom-in"
-                    onClick={() => setDiagramZoomOpen(true)}
-                  />
-                </div>
-              </div>
-            ) : question.diagramSvg && sanitizeSvg(question.diagramSvg) ? (
-              <div className="mt-4 p-3 rounded-lg bg-gray-900/80 border border-gray-700">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-xs text-gray-400">Reference Diagram</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDiagramZoomOpen(true)}
-                    className="h-7 px-2 text-xs text-gray-300 hover:text-white"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5 mr-1" />
-                    Expand
-                  </Button>
-                </div>
-                <div
-                  className="w-full max-w-2xl mx-auto cursor-zoom-in [&_svg]:w-full [&_svg]:h-auto"
-                  onClick={() => setDiagramZoomOpen(true)}
-                  dangerouslySetInnerHTML={{
-                    __html: sanitizeSvg(question.diagramSvg) || "",
-                  }}
-                />
-              </div>
-            ) : question.allowDiagramGen !== false ? (
-              <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-dashed border-gray-700 bg-gray-900/40 px-3 py-2">
-                <span className="text-xs text-gray-400">
-                  No diagram attached. Generate one only if you need a visual.
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={generatingDiagram}
-                  onClick={handleGenerateDiagram}
-                  className="shrink-0 bg-gray-800 border-amber-500/40 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
-                >
-                  {generatingDiagram ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5 mr-1.5" />
-                      Generate Diagram (AI)
-                    </>
-                  )}
-                </Button>
-              </div>
-            ) : null}
           </CardHeader>
           <CardContent>
             <RadioGroup
@@ -490,46 +353,6 @@ export default function QuizPageInner() {
           )}
         </div>
       </div>
-
-      {/* Fullscreen Diagram / Image Zoom Modal */}
-      {diagramZoomOpen && (question.imageUrl || question.diagramSvg) && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
-          onClick={() => setDiagramZoomOpen(false)}
-        >
-          <div
-            className="relative w-full max-w-4xl rounded-xl border border-gray-700 bg-gray-900 p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setDiagramZoomOpen(false)}
-              className="absolute right-3 top-3 text-gray-300 hover:text-white"
-              aria-label="Close expanded diagram"
-            >
-              <X className="h-5 w-5" />
-            </Button>
-            <div className="mt-6 flex justify-center">
-              {question.imageUrl ? (
-                <img
-                  src={question.imageUrl}
-                  alt={`Expanded diagram for ${question.topic} question`}
-                  className="max-h-[80vh] rounded object-contain bg-white/95 p-2"
-                />
-              ) : (
-                <div
-                  className="w-full [&_svg]:w-full [&_svg]:max-h-[80vh] [&_svg]:h-auto"
-                  dangerouslySetInnerHTML={{
-                    __html: sanitizeSvg(question.diagramSvg) || "",
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,5 +1,4 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { sanitizeSvg } from "@/lib/sanitize-svg";
 
 export const generateAIQuestions = async (config: {
   stream: string;
@@ -85,74 +84,4 @@ Ensure the output is strictly in JSON format with no extra commentary.
   }
 
   return JSON.parse(response.text);
-};
-
-export const generateQuestionDiagram = async (input: {
-  question: string;
-  options?: string[];
-  topic?: string;
-  explanation?: string;
-}): Promise<{ diagramSvg: string; caption: string }> => {
-  const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-  });
-
-  const optionsText =
-    input.options && input.options.length > 0
-      ? input.options.map((opt, i) => `${i + 1}. ${opt}`).join("\n")
-      : "N/A";
-
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: `
-You are an expert technical illustrator for GATE exam preparation (especially Computer Science & Engineering).
-
-Create a clear, accurate, self-contained **inline SVG diagram** that visually explains the question below.
-
-- **Topic:** ${input.topic || "GATE"}
-- **Question:** ${input.question}
-- **Options:**
-${optionsText}
-- **Context / Explanation (do NOT reveal the final answer on the diagram if it would spoil the question):** ${input.explanation || "None"}
-
-Strict SVG rules:
-1. Root tag must be \`<svg viewBox="0 0 600 300" xmlns="http://www.w3.org/2000/svg">...</svg>\`.
-2. Transparent background (no solid white rectangle covering the canvas) so it fits a dark UI.
-3. Use high-contrast colors for dark mode: primary strokes \`#e5e7eb\`, accents \`#f59e0b\` (amber) and \`#60a5fa\` (blue), node fills \`#1f2937\`, text \`#f8fafc\`.
-4. Use clean \`font-family="sans-serif"\` labels with readable sizes (12px–16px). Keep elements spaced so labels never overlap.
-5. Do NOT include \`<script>\`, \`<foreignObject>\`, external images, or event handlers.
-6. Return valid JSON matching the schema with \`diagramSvg\` and a brief 1-sentence \`caption\`.
-`,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          diagramSvg: { type: Type.STRING },
-          caption: { type: Type.STRING },
-        },
-        required: ["diagramSvg", "caption"],
-        propertyOrdering: ["diagramSvg", "caption"],
-      },
-    },
-  });
-
-  if (!response.text) {
-    throw new Error("Empty diagram response from Gemini");
-  }
-
-  const parsed = JSON.parse(response.text) as {
-    diagramSvg?: string;
-    caption?: string;
-  };
-  const cleanSvg = sanitizeSvg(parsed.diagramSvg);
-
-  if (!cleanSvg) {
-    throw new Error("AI did not return a valid SVG diagram");
-  }
-
-  return {
-    diagramSvg: cleanSvg,
-    caption: parsed.caption || "Generated diagram for this question",
-  };
 };
