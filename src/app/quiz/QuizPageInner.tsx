@@ -10,6 +10,7 @@ import {
   ArrowLeft,
   CheckCircle,
   Clock,
+  History,
   Lightbulb,
   Loader2,
   Maximize2,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
+import { useUser } from "@clerk/nextjs";
 import { toast } from "sonner";
 import Stopwatch from "../_components/Stopwatch";
 import type { Question } from "@/lib/question-types";
@@ -50,6 +52,9 @@ export default function QuizPageInner() {
   const [resultZoomQuestion, setResultZoomQuestion] = useState<Question | null>(
     null
   );
+  const [attemptSaveState, setAttemptSaveState] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
   const statsSubmittedRef = useRef(false);
 
   const toggleExplanation = (index: number) => {
@@ -59,12 +64,14 @@ export default function QuizPageInner() {
     }));
   };
 
+  const { user } = useUser();
   const quizQuestions: Question[] = useZustandStore(
     (state) => state.QuizQuestions
   );
   const updateQuestionDiagram = useZustandStore(
     (state) => state.updateQuestionDiagram
   );
+  const quizConfig = useZustandStore((state) => state.quizConfig);
   const userDetails = useZustandStore((state) => state.userDetails);
 
   // Prefetch the next question's raster image in the background to prevent exam delay
@@ -168,6 +175,49 @@ export default function QuizPageInner() {
     }
   };
 
+  const saveTestAttempt = async (latestAnswers: Record<number, number>) => {
+    setAttemptSaveState("saving");
+    try {
+      const payload = {
+        stream: quizConfig?.stream || "General",
+        difficulty: quizConfig?.difficulty || "Mixed",
+        topics:
+          Array.isArray(quizConfig?.topics) && quizConfig.topics.length > 0
+            ? quizConfig.topics
+            : Array.from(new Set(quizQuestions.map((q) => q.topic))),
+        questions: quizQuestions.map((q, idx) => {
+          const selected =
+            typeof latestAnswers[idx] === "number" ? latestAnswers[idx] : null;
+          return {
+            question: q.question,
+            options: q.options,
+            correct: q.correct,
+            selectedAnswer: selected,
+            isCorrect: selected !== null && selected === q.correct,
+            explanation: q.explanation,
+            topic: q.topic,
+            difficulty: q.difficulty,
+          };
+        }),
+      };
+
+      const res = await fetch("/api/test-attempts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Failed to save test attempt (${res.status})`);
+      }
+
+      setAttemptSaveState("saved");
+    } catch (error) {
+      console.error("Error saving test attempt:", error);
+      setAttemptSaveState("error");
+    }
+  };
+
   const finishQuiz = (latestAnswers: Record<number, number> = answers) => {
     const finalScore = quizQuestions.reduce((total, q, idx) => {
       return latestAnswers[idx] === q.correct ? total + 1 : total;
@@ -179,13 +229,15 @@ export default function QuizPageInner() {
 
     if (!statsSubmittedRef.current) {
       statsSubmittedRef.current = true;
+      const activeUserId = user?.id || userDetails?.id || "";
       update_user_stats({
-        userid: userDetails?.id || "",
+        userid: activeUserId,
         question_attempted: totalAttempted,
         question_corrected: finalScore,
         test_attempted: 1,
         global_rank: 5, // Placeholder for now
       });
+      void saveTestAttempt(latestAnswers);
     }
   };
 
@@ -680,8 +732,8 @@ export default function QuizPageInner() {
                 })}
               </div>
 
-              <div className="flex flex-wrap gap-4 pt-2">
-                <Link href="/practice" className="flex-1">
+              <div className="flex flex-wrap gap-3 pt-2">
+                <Link href="/practice" className="flex-1 min-w-[140px]">
                   <Button
                     variant="outline"
                     className="w-full bg-gray-600 border-gray-600 text-white"
@@ -689,12 +741,36 @@ export default function QuizPageInner() {
                     Practice Again
                   </Button>
                 </Link>
-                <Link href="/dashboard" className="flex-1">
+                <Link href="/past-tests" className="flex-1 min-w-[140px]">
+                  <Button
+                    variant="outline"
+                    className="w-full bg-gray-700 border-amber-500/40 text-amber-300 hover:bg-gray-600 hover:text-amber-200"
+                  >
+                    <History className="h-4 w-4 mr-2" />
+                    Past Tests
+                  </Button>
+                </Link>
+                <Link href="/dashboard" className="flex-1 min-w-[140px]">
                   <Button className="w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white border-0">
                     Back to Dashboard
                   </Button>
                 </Link>
               </div>
+              {attemptSaveState === "saving" && (
+                <p className="text-xs text-gray-400">
+                  Saving test attempt & solutions...
+                </p>
+              )}
+              {attemptSaveState === "saved" && (
+                <p className="text-xs text-green-400">
+                  Attempt and solutions saved to Past Tests.
+                </p>
+              )}
+              {attemptSaveState === "error" && (
+                <p className="text-xs text-red-400">
+                  Could not save this attempt to Past Tests.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>
