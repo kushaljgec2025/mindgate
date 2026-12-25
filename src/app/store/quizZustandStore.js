@@ -10,6 +10,8 @@ const useZustandStore = create((set) => ({
                 i === index ? { ...q, diagramSvg } : q
             ),
         })),
+    quizConfig: null,
+    setQuizConfig: (config) => set({ quizConfig: config }),
 
     // User-related state
     userDetails: null,
@@ -18,6 +20,7 @@ const useZustandStore = create((set) => ({
     // Optional: Clear store
     clearStore: () => set({
         QuizQuestions: [],
+        quizConfig: null,
         userDetails: null
     }),
 

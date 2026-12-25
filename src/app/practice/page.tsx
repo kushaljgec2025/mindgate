@@ -64,6 +64,7 @@ export default function PracticePage() {
   };
 
   const setQuestions = useZustandStore((state) => state.setQuizQuestions);
+  const setQuizConfig = useZustandStore((state) => state.setQuizConfig);
   const router = useRouter();
   const generateQuestions = async () => {
     setLoading(true);
@@ -103,6 +104,11 @@ export default function PracticePage() {
         throw new Error("Invalid questions received");
       }
 
+      setQuizConfig({
+        stream: selectedStream,
+        topics: selectedTopics,
+        difficulty: config.difficulty,
+      });
       setQuestions(response);
       router.push("/quiz");
       showToast("Questions generated successfully!", "success");
