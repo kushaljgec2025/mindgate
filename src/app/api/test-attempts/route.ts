@@ -6,6 +6,8 @@ import {
   type CreateTestAttemptInput,
 } from "@/lib/test-attempts";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   try {
     const { userId } = await auth();
