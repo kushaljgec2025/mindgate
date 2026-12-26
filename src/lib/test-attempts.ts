@@ -32,11 +32,23 @@ export type CreateTestAttemptInput = {
   questions: TestAttemptQuestion[];
 };
 
+type AppwriteColumnInfo = {
+  key: string;
+  type: string;
+  status: string;
+  required?: boolean;
+  array?: boolean;
+  size?: number;
+  error?: string;
+};
+
 type AppwriteContext = {
   tablesDB: TablesDB;
   databaseId: string;
   testDetailsTableId: string;
   questionAttemptsTableId: string;
+  testColumns: AppwriteColumnInfo[];
+  questionColumns: AppwriteColumnInfo[];
   testUserIdKey: string;
 };
 
@@ -144,23 +156,83 @@ async function resolveOrCreateTable(
   }
 }
 
+function normalizeColKey(key: string): string {
+  return key.toLowerCase().replace(/_/g, "");
+}
+
+function buildRowPayload(
+  columns: AppwriteColumnInfo[],
+  values: Record<string, unknown>
+): Record<string, unknown> {
+  const normalizedValues = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(values)) {
+    normalizedValues.set(normalizeColKey(k), v);
+  }
+
+  const payload: Record<string, unknown> = {};
+  for (const col of columns) {
+    if (col.status !== "available") continue;
+    const norm = normalizeColKey(col.key);
+
+    if (normalizedValues.has(norm)) {
+      const val = normalizedValues.get(norm);
+      if (val === undefined || val === null) {
+        if (col.required) {
+          payload[col.key] =
+            col.type === "integer" || col.type === "double"
+              ? 0
+              : col.type === "boolean"
+              ? false
+              : "";
+        } else {
+          payload[col.key] = null;
+        }
+        continue;
+      }
+
+      if (col.type === "string" && !col.array) {
+        const str = typeof val === "string" ? val : JSON.stringify(val);
+        payload[col.key] =
+          typeof col.size === "number" && col.size > 0
+            ? str.slice(0, col.size)
+            : str;
+      } else {
+        payload[col.key] = val;
+      }
+    } else if (col.required) {
+      // Provide safe fallback for any unexpected required column in an existing table
+      if (col.array) {
+        payload[col.key] = [];
+      } else if (col.type === "integer" || col.type === "double") {
+        payload[col.key] = 0;
+      } else if (col.type === "boolean") {
+        payload[col.key] = false;
+      } else {
+        payload[col.key] = "";
+      }
+    }
+  }
+
+  return payload;
+}
+
 async function ensureColumns(
   tablesDB: TablesDB,
   databaseId: string,
   tableId: string,
   specs: ColumnSpec[]
-): Promise<Map<string, string>> {
+): Promise<AppwriteColumnInfo[]> {
   const existing = await tablesDB.listColumns({
     databaseId,
     tableId,
     queries: [Query.limit(100)],
   });
 
-  const existingByLower = new Map(
-    existing.columns.map((col) => [col.key.toLowerCase(), col.key])
+  const existingByNorm = new Map(
+    existing.columns.map((col) => [normalizeColKey(col.key), col.key])
   );
   const missing = specs.filter(
-    (spec) => !existingByLower.has(spec.key.toLowerCase())
+    (spec) => !existingByNorm.has(normalizeColKey(spec.key))
   );
 
   if (missing.length > 0) {
@@ -199,7 +271,7 @@ async function ensureColumns(
     );
   }
 
-  // Wait for all required columns to become available in Appwrite (case-insensitive key match)
+  // Wait for all required columns to become available in Appwrite (normalized key match)
   let lastStatuses: string[] = [];
   for (let attempt = 0; attempt < 90; attempt++) {
     const check = await tablesDB.listColumns({
@@ -208,12 +280,12 @@ async function ensureColumns(
       queries: [Query.limit(100)],
     });
 
-    const colByLower = new Map(
-      check.columns.map((c) => [c.key.toLowerCase(), c])
+    const colByNorm = new Map(
+      check.columns.map((c) => [normalizeColKey(c.key), c])
     );
 
     const failedCol = specs
-      .map((s) => colByLower.get(s.key.toLowerCase()))
+      .map((s) => colByNorm.get(normalizeColKey(s.key)))
       .find((c) => c && (c.status === "failed" || c.status === "stuck"));
     if (failedCol) {
       throw new Error(
@@ -222,21 +294,16 @@ async function ensureColumns(
     }
 
     lastStatuses = specs.map((s) => {
-      const col = colByLower.get(s.key.toLowerCase());
+      const col = colByNorm.get(normalizeColKey(s.key));
       return `${s.key}:${col ? `${col.key}(${col.status})` : "missing"}`;
     });
 
     const allReady = specs.every((s) => {
-      const col = colByLower.get(s.key.toLowerCase());
+      const col = colByNorm.get(normalizeColKey(s.key));
       return col && col.status === "available";
     });
     if (allReady) {
-      const resolved = new Map<string, string>();
-      for (const s of specs) {
-        const col = colByLower.get(s.key.toLowerCase())!;
-        resolved.set(s.key, col.key);
-      }
-      return resolved;
+      return check.columns as unknown as AppwriteColumnInfo[];
     }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
@@ -277,7 +344,7 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
         tablesRes.tables
       );
 
-      const [testColMap] = await Promise.all([
+      const [testColumns, questionColumns] = await Promise.all([
         ensureColumns(
           tablesDB,
           databaseId,
@@ -292,12 +359,18 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
         ),
       ]);
 
+      const userIdCol = testColumns.find(
+        (c) => normalizeColKey(c.key) === "userid"
+      );
+
       return {
         tablesDB,
         databaseId,
         testDetailsTableId,
         questionAttemptsTableId,
-        testUserIdKey: testColMap.get("userId") || "userId",
+        testColumns,
+        questionColumns,
+        testUserIdKey: userIdCol?.key || "userId",
       };
     })().catch((err) => {
       cachedContextPromise = null;
@@ -388,13 +461,17 @@ export async function getTestAttemptsForUser(
       return {
         id: row.$id,
         userId: String(row[ctx.testUserIdKey] ?? row.userId ?? userId),
-        createdAt: String(row.createdAt ?? row.$createdAt),
+        createdAt: String(row.createdAt ?? row.created_at ?? row.$createdAt),
         stream: String(row.stream ?? "General"),
         difficulty: String(row.difficulty ?? "Mixed"),
-        topics: parseJsonStringArray(row.topicsJson),
-        totalQuestions: Number(row.totalQuestions ?? grouped.length),
-        attemptedCount: Number(row.attemptedCount ?? 0),
-        correctCount: Number(row.correctCount ?? 0),
+        topics: parseJsonStringArray(row.topicsJson ?? row.topics_json ?? row.topics),
+        totalQuestions: Number(
+          row.totalQuestions ?? row.total_questions ?? grouped.length
+        ),
+        attemptedCount: Number(
+          row.attemptedCount ?? row.attempted_count ?? 0
+        ),
+        correctCount: Number(row.correctCount ?? row.correct_count ?? 0),
         accuracy: Number(row.accuracy ?? 0),
         questions: grouped.map((g) => g.item),
       };
@@ -455,21 +532,27 @@ export async function saveTestAttemptForUser(
   const stream = (input.stream?.trim() || "General").slice(0, 128);
   const difficulty = (input.difficulty?.trim() || "Mixed").slice(0, 32);
 
+  const testRowId = ID.unique();
+  const testData = buildRowPayload(ctx.testColumns, {
+    userId,
+    testId: testRowId,
+    createdAt,
+    stream,
+    difficulty,
+    topicsJson: JSON.stringify(topics).slice(0, 2000),
+    topics: JSON.stringify(topics).slice(0, 2000),
+    totalQuestions,
+    attemptedCount,
+    correctCount,
+    score: correctCount,
+    accuracy,
+  });
+
   const testRow = await ctx.tablesDB.createRow({
     databaseId: ctx.databaseId,
     tableId: ctx.testDetailsTableId,
-    rowId: ID.unique(),
-    data: {
-      [ctx.testUserIdKey]: userId,
-      createdAt,
-      stream,
-      difficulty,
-      topicsJson: JSON.stringify(topics).slice(0, 2000),
-      totalQuestions,
-      attemptedCount,
-      correctCount,
-      accuracy,
-    },
+    rowId: testRowId,
+    data: testData,
   });
 
   await Promise.all(
@@ -478,18 +561,20 @@ export async function saveTestAttemptForUser(
         databaseId: ctx.databaseId,
         tableId: ctx.questionAttemptsTableId,
         rowId: ID.unique(),
-        data: {
+        data: buildRowPayload(ctx.questionColumns, {
           testId: testRow.$id,
+          userId,
           questionIndex: index,
           question: q.question,
           optionsJson: JSON.stringify(q.options).slice(0, 4000),
+          options: JSON.stringify(q.options).slice(0, 4000),
           correct: q.correct,
           selectedAnswer: q.selectedAnswer,
           isCorrect: q.isCorrect,
           explanation: q.explanation,
           topic: q.topic,
           difficulty: q.difficulty,
-        },
+        }),
       })
     )
   );
