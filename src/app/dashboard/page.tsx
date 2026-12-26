@@ -18,6 +18,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useUser } from "@clerk/nextjs";
 import useZustandStore from "../store/quizZustandStore";
 import type { TestAttemptRecord } from "@/lib/test-attempts";
+import {
+  mergeRemoteAndLocalAttempts,
+  syncPendingLocalAttempts,
+} from "@/lib/local-test-attempts";
 
 export default function Dashboard() {
   const { user, isLoaded } = useUser();
@@ -67,11 +71,18 @@ export default function Dashboard() {
     };
 
     const fetchRecentTests = async () => {
+      const cached = mergeRemoteAndLocalAttempts([], user.id);
+      if (cached.length > 0) {
+        setRecentTests(cached);
+      }
+
       try {
-        const res = await fetch("/api/test-attempts");
+        await syncPendingLocalAttempts(user.id);
+        const res = await fetch("/api/test-attempts", { cache: "no-store" });
         if (!res.ok) return;
         const data = (await res.json()) as { attempts?: TestAttemptRecord[] };
-        setRecentTests(Array.isArray(data.attempts) ? data.attempts : []);
+        const remoteList = Array.isArray(data.attempts) ? data.attempts : [];
+        setRecentTests(mergeRemoteAndLocalAttempts(remoteList, user.id));
       } catch (error) {
         console.error("Error fetching past tests:", error);
       } finally {
@@ -95,6 +106,31 @@ export default function Dashboard() {
       </div>
     );
   }
+
+  // Keep Dashboard stats consistent with the recorded Past Tests so there is no count conflict
+  const recordedQuestionsAttempted = recentTests.reduce(
+    (sum, t) => sum + t.attemptedCount,
+    0
+  );
+  const recordedTotalQuestions = recentTests.reduce(
+    (sum, t) => sum + t.totalQuestions,
+    0
+  );
+  const recordedCorrect = recentTests.reduce(
+    (sum, t) => sum + t.correctCount,
+    0
+  );
+  const displayQuestionsAttempted = !loadingTests
+    ? recordedQuestionsAttempted
+    : stats.questionsAttempted;
+  const displayAccuracy = !loadingTests
+    ? recordedTotalQuestions > 0
+      ? Math.round((recordedCorrect / recordedTotalQuestions) * 100)
+      : 0
+    : stats.accuracy;
+  const displayTestAttempted = !loadingTests
+    ? recentTests.length
+    : stats.testattempted;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-800 p-4">
@@ -127,7 +163,7 @@ export default function Dashboard() {
                   <div>
                     <p className="text-blue-100">Questions Attempted</p>
                     <p className="text-2xl font-bold">
-                      {stats.questionsAttempted}
+                      {displayQuestionsAttempted}
                     </p>
                   </div>
                   <Target className="h-8 w-8 text-blue-200" />
@@ -150,7 +186,7 @@ export default function Dashboard() {
                   <div>
                     <p className="text-green-100">Accuracy</p>
                     <p className="text-2xl font-bold">
-                      {stats?.accuracy ? `${stats?.accuracy}%` : "N/A"}
+                      {displayAccuracy ? `${displayAccuracy}%` : "N/A"}
                     </p>
                   </div>
                   <Trophy className="h-8 w-8 text-green-200" />
@@ -173,7 +209,7 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-orange-100">Test Attempted</p>
-                    <p className="text-2xl font-bold">{stats?.testattempted}</p>
+                    <p className="text-2xl font-bold">{displayTestAttempted}</p>
                   </div>
                   <Zap className="h-8 w-8 text-orange-200" />
                 </div>

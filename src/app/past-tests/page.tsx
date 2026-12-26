@@ -13,6 +13,11 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUser } from "@clerk/nextjs";
+import {
+  mergeRemoteAndLocalAttempts,
+  syncPendingLocalAttempts,
+} from "@/lib/local-test-attempts";
 import type { TestAttemptRecord } from "@/lib/test-attempts";
 import {
   ArrowLeft,
@@ -37,6 +42,7 @@ function formatDate(iso: string): string {
 }
 
 export default function PastTestsPage() {
+  const { user, isLoaded } = useUser();
   const [attempts, setAttempts] = useState<TestAttemptRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,25 +52,43 @@ export default function PastTestsPage() {
   );
 
   useEffect(() => {
+    if (!isLoaded) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
     let active = true;
+
+    const cached = mergeRemoteAndLocalAttempts([], user.id);
+    if (cached.length > 0) {
+      setAttempts(cached);
+      setExpandedId(cached[0].id);
+      setLoading(false);
+    }
+
     const loadAttempts = async () => {
       try {
-        const res = await fetch("/api/test-attempts");
+        await syncPendingLocalAttempts(user.id);
+        const res = await fetch("/api/test-attempts", { cache: "no-store" });
         if (!res.ok) {
           throw new Error("Failed to load past tests");
         }
         const data = (await res.json()) as { attempts?: TestAttemptRecord[] };
         if (!active) return;
-        const list = Array.isArray(data.attempts) ? data.attempts : [];
-        setAttempts(list);
-        if (list.length > 0) {
-          setExpandedId(list[0].id);
+        const remoteList = Array.isArray(data.attempts) ? data.attempts : [];
+        const merged = mergeRemoteAndLocalAttempts(remoteList, user.id);
+        setAttempts(merged);
+        if (merged.length > 0) {
+          setExpandedId((prev) => prev ?? merged[0].id);
         }
       } catch (err) {
         if (!active) return;
-        setError(
-          err instanceof Error ? err.message : "Could not load past tests"
-        );
+        if (cached.length === 0) {
+          setError(
+            err instanceof Error ? err.message : "Could not load past tests"
+          );
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -74,7 +98,7 @@ export default function PastTestsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isLoaded, user]);
 
   const totalTests = attempts.length;
   const totalSolved = attempts.reduce((sum, a) => sum + a.correctCount, 0);

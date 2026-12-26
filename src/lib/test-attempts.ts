@@ -503,6 +503,7 @@ export async function getTestAttemptsForUser(
         questions: grouped.map((g) => g.item),
       };
     })
+    .filter((attempt) => attempt.questions.length > 0)
     .sort(
       (a, b) =>
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
