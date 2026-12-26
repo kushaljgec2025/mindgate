@@ -50,6 +50,7 @@ type AppwriteContext = {
   testColumns: AppwriteColumnInfo[];
   questionColumns: AppwriteColumnInfo[];
   testUserIdKey: string;
+  questionTestIdKey: string;
 };
 
 type ColumnSpec =
@@ -362,6 +363,9 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
       const userIdCol = testColumns.find(
         (c) => normalizeColKey(c.key) === "userid"
       );
+      const questionTestIdCol = questionColumns.find(
+        (c) => normalizeColKey(c.key) === "testid"
+      );
 
       return {
         tablesDB,
@@ -371,6 +375,7 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
         testColumns,
         questionColumns,
         testUserIdKey: userIdCol?.key || "userId",
+        questionTestIdKey: questionTestIdCol?.key || "testId",
       };
     })().catch((err) => {
       cachedContextPromise = null;
@@ -411,7 +416,7 @@ export async function getTestAttemptsForUser(
   const questionsRes = await ctx.tablesDB.listRows({
     databaseId: ctx.databaseId,
     tableId: ctx.questionAttemptsTableId,
-    queries: [Query.equal("testId", testIds), Query.limit(500)],
+    queries: [Query.equal(ctx.questionTestIdKey, testIds), Query.limit(500)],
   });
 
   const questionsByTestId = new Map<
@@ -420,10 +425,12 @@ export async function getTestAttemptsForUser(
   >();
 
   for (const row of questionsRes.rows) {
-    const testId = String(row.testId ?? "");
+    const testId = String(
+      row[ctx.questionTestIdKey] ?? row.testId ?? row.test_id ?? ""
+    );
     if (!testId) continue;
 
-    const selectedRaw = row.selectedAnswer;
+    const selectedRaw = row.selectedAnswer ?? row.selected_answer;
     const selectedAnswer =
       typeof selectedRaw === "number" && Number.isInteger(selectedRaw)
         ? selectedRaw
@@ -438,13 +445,15 @@ export async function getTestAttemptsForUser(
 
     const list = questionsByTestId.get(testId) ?? [];
     list.push({
-      index: Number(row.questionIndex ?? 0),
+      index: Number(row.questionIndex ?? row.question_index ?? 0),
       item: {
         question: String(row.question ?? ""),
-        options: parseJsonStringArray(row.optionsJson),
+        options: parseJsonStringArray(
+          row.optionsJson ?? row.options_json ?? row.options
+        ),
         correct: Number(row.correct ?? 0),
         selectedAnswer,
-        isCorrect: Boolean(row.isCorrect),
+        isCorrect: Boolean(row.isCorrect ?? row.is_correct),
         explanation: String(row.explanation ?? ""),
         topic: String(row.topic ?? "General"),
         difficulty,
