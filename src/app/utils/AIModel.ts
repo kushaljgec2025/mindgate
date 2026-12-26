@@ -16,9 +16,8 @@ export const generateAIQuestions = async (config: {
     contents: `
 You are an expert in generating GATE exam preparation content. 
 
-Generate ${
-      config.questionCount
-    } high-quality multiple-choice questions based on **previous year GATE questions**. 
+Generate ${config.questionCount
+      } high-quality multiple-choice questions based on **previous year GATE questions**. 
 
 Focus on the following parameters:
 
