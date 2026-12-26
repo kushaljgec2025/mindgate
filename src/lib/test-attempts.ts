@@ -61,7 +61,6 @@ const TEST_DETAILS_COLUMNS: ColumnSpec[] = [
 
 const QUESTION_ATTEMPTS_COLUMNS: ColumnSpec[] = [
   { kind: "string", key: "testId", size: 64, required: true },
-  { kind: "string", key: "userId", size: 128, required: true },
   { kind: "integer", key: "questionIndex", required: true },
   { kind: "string", key: "question", size: 4000, required: true },
   { kind: "string", key: "optionsJson", size: 4000, required: true },
@@ -313,18 +312,22 @@ export async function getTestAttemptsForUser(
 ): Promise<TestAttemptRecord[]> {
   const ctx = await getAppwriteTestContext();
 
-  const [testsRes, questionsRes] = await Promise.all([
-    ctx.tablesDB.listRows({
-      databaseId: ctx.databaseId,
-      tableId: ctx.testDetailsTableId,
-      queries: [Query.equal("userId", userId), Query.limit(100)],
-    }),
-    ctx.tablesDB.listRows({
-      databaseId: ctx.databaseId,
-      tableId: ctx.questionAttemptsTableId,
-      queries: [Query.equal("userId", userId), Query.limit(500)],
-    }),
-  ]);
+  const testsRes = await ctx.tablesDB.listRows({
+    databaseId: ctx.databaseId,
+    tableId: ctx.testDetailsTableId,
+    queries: [Query.equal("userId", userId), Query.limit(100)],
+  });
+
+  if (testsRes.rows.length === 0) {
+    return [];
+  }
+
+  const testIds = testsRes.rows.map((row) => row.$id);
+  const questionsRes = await ctx.tablesDB.listRows({
+    databaseId: ctx.databaseId,
+    tableId: ctx.questionAttemptsTableId,
+    queries: [Query.equal("testId", testIds), Query.limit(500)],
+  });
 
   const questionsByTestId = new Map<
     string,
@@ -343,8 +346,8 @@ export async function getTestAttemptsForUser(
 
     const difficulty =
       row.difficulty === "Easy" ||
-      row.difficulty === "Medium" ||
-      row.difficulty === "Hard"
+        row.difficulty === "Medium" ||
+        row.difficulty === "Hard"
         ? row.difficulty
         : "Medium";
 
@@ -415,8 +418,8 @@ export async function saveTestAttemptForUser(
         topic: String(q.topic || "General").slice(0, 255),
         difficulty:
           q.difficulty === "Easy" ||
-          q.difficulty === "Medium" ||
-          q.difficulty === "Hard"
+            q.difficulty === "Medium" ||
+            q.difficulty === "Hard"
             ? q.difficulty
             : "Medium",
       };
@@ -465,7 +468,6 @@ export async function saveTestAttemptForUser(
         rowId: ID.unique(),
         data: {
           testId: testRow.$id,
-          userId,
           questionIndex: index,
           question: q.question,
           optionsJson: JSON.stringify(q.options).slice(0, 4000),
