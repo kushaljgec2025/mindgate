@@ -191,7 +191,25 @@ function buildRowPayload(
         continue;
       }
 
-      if (col.type === "string" && !col.array) {
+      if (col.array) {
+        let arr: unknown[] = [];
+        if (Array.isArray(val)) {
+          arr = val;
+        } else if (typeof val === "string") {
+          try {
+            const parsed = JSON.parse(val);
+            arr = Array.isArray(parsed) ? parsed : [val];
+          } catch {
+            arr = [val];
+          }
+        } else {
+          arr = [val];
+        }
+        payload[col.key] =
+          col.type === "string" && typeof col.size === "number" && col.size > 0
+            ? arr.map((item) => String(item).slice(0, col.size))
+            : arr;
+      } else if (col.type === "string") {
         const str = typeof val === "string" ? val : JSON.stringify(val);
         payload[col.key] =
           typeof col.size === "number" && col.size > 0
@@ -549,7 +567,7 @@ export async function saveTestAttemptForUser(
     stream,
     difficulty,
     topicsJson: JSON.stringify(topics).slice(0, 2000),
-    topics: JSON.stringify(topics).slice(0, 2000),
+    topics,
     totalQuestions,
     attemptedCount,
     correctCount,
@@ -576,7 +594,7 @@ export async function saveTestAttemptForUser(
           questionIndex: index,
           question: q.question,
           optionsJson: JSON.stringify(q.options).slice(0, 4000),
-          options: JSON.stringify(q.options).slice(0, 4000),
+          options: q.options,
           correct: q.correct,
           selectedAnswer: q.selectedAnswer,
           isCorrect: q.isCorrect,
