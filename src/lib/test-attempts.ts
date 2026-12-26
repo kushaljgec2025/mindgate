@@ -37,6 +37,7 @@ type AppwriteContext = {
   databaseId: string;
   testDetailsTableId: string;
   questionAttemptsTableId: string;
+  testUserIdKey: string;
 };
 
 type ColumnSpec =
@@ -148,56 +149,57 @@ async function ensureColumns(
   databaseId: string,
   tableId: string,
   specs: ColumnSpec[]
-): Promise<void> {
+): Promise<Map<string, string>> {
   const existing = await tablesDB.listColumns({
     databaseId,
     tableId,
     queries: [Query.limit(100)],
   });
 
-  const existingKeys = new Set(existing.columns.map((col) => col.key));
-  const missing = specs.filter((spec) => !existingKeys.has(spec.key));
-
-  if (missing.length === 0) {
-    return;
-  }
-
-  await Promise.all(
-    missing.map(async (spec) => {
-      try {
-        if (spec.kind === "string") {
-          await tablesDB.createStringColumn({
-            databaseId,
-            tableId,
-            key: spec.key,
-            size: spec.size,
-            required: spec.required,
-          });
-        } else if (spec.kind === "integer") {
-          await tablesDB.createIntegerColumn({
-            databaseId,
-            tableId,
-            key: spec.key,
-            required: spec.required,
-          });
-        } else {
-          await tablesDB.createBooleanColumn({
-            databaseId,
-            tableId,
-            key: spec.key,
-            required: spec.required,
-          });
-        }
-      } catch (err) {
-        if (!isConflictError(err)) {
-          throw err;
-        }
-      }
-    })
+  const existingByLower = new Map(
+    existing.columns.map((col) => [col.key.toLowerCase(), col.key])
+  );
+  const missing = specs.filter(
+    (spec) => !existingByLower.has(spec.key.toLowerCase())
   );
 
-  // Wait for newly created columns to become available in Appwrite
-  const requiredKeys = new Set(specs.map((s) => s.key));
+  if (missing.length > 0) {
+    await Promise.all(
+      missing.map(async (spec) => {
+        try {
+          if (spec.kind === "string") {
+            await tablesDB.createStringColumn({
+              databaseId,
+              tableId,
+              key: spec.key,
+              size: spec.size,
+              required: spec.required,
+            });
+          } else if (spec.kind === "integer") {
+            await tablesDB.createIntegerColumn({
+              databaseId,
+              tableId,
+              key: spec.key,
+              required: spec.required,
+            });
+          } else {
+            await tablesDB.createBooleanColumn({
+              databaseId,
+              tableId,
+              key: spec.key,
+              required: spec.required,
+            });
+          }
+        } catch (err) {
+          if (!isConflictError(err)) {
+            throw err;
+          }
+        }
+      })
+    );
+  }
+
+  // Wait for all required columns to become available in Appwrite (case-insensitive key match)
   let lastStatuses: string[] = [];
   for (let attempt = 0; attempt < 90; attempt++) {
     const check = await tablesDB.listColumns({
@@ -206,27 +208,36 @@ async function ensureColumns(
       queries: [Query.limit(100)],
     });
 
-    const failedCol = check.columns.find(
-      (c) =>
-        requiredKeys.has(c.key) &&
-        (c.status === "failed" || c.status === "stuck")
+    const colByLower = new Map(
+      check.columns.map((c) => [c.key.toLowerCase(), c])
     );
+
+    const failedCol = specs
+      .map((s) => colByLower.get(s.key.toLowerCase()))
+      .find((c) => c && (c.status === "failed" || c.status === "stuck"));
     if (failedCol) {
       throw new Error(
         `Appwrite column "${failedCol.key}" on table "${tableId}" failed with status "${failedCol.status}": ${failedCol.error || "unknown error"}`
       );
     }
 
-    lastStatuses = Array.from(requiredKeys).map((key) => {
-      const col = check.columns.find((c) => c.key === key);
-      return `${key}:${col ? col.status : "missing"}`;
+    lastStatuses = specs.map((s) => {
+      const col = colByLower.get(s.key.toLowerCase());
+      return `${s.key}:${col ? `${col.key}(${col.status})` : "missing"}`;
     });
 
-    const allReady = Array.from(requiredKeys).every((key) => {
-      const col = check.columns.find((c) => c.key === key);
+    const allReady = specs.every((s) => {
+      const col = colByLower.get(s.key.toLowerCase());
       return col && col.status === "available";
     });
-    if (allReady) return;
+    if (allReady) {
+      const resolved = new Map<string, string>();
+      for (const s of specs) {
+        const col = colByLower.get(s.key.toLowerCase())!;
+        resolved.set(s.key, col.key);
+      }
+      return resolved;
+    }
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
@@ -266,7 +277,7 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
         tablesRes.tables
       );
 
-      await Promise.all([
+      const [testColMap] = await Promise.all([
         ensureColumns(
           tablesDB,
           databaseId,
@@ -286,6 +297,7 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
         databaseId,
         testDetailsTableId,
         questionAttemptsTableId,
+        testUserIdKey: testColMap.get("userId") || "userId",
       };
     })().catch((err) => {
       cachedContextPromise = null;
@@ -315,7 +327,7 @@ export async function getTestAttemptsForUser(
   const testsRes = await ctx.tablesDB.listRows({
     databaseId: ctx.databaseId,
     tableId: ctx.testDetailsTableId,
-    queries: [Query.equal("userId", userId), Query.limit(100)],
+    queries: [Query.equal(ctx.testUserIdKey, userId), Query.limit(100)],
   });
 
   if (testsRes.rows.length === 0) {
@@ -375,7 +387,7 @@ export async function getTestAttemptsForUser(
 
       return {
         id: row.$id,
-        userId: String(row.userId ?? userId),
+        userId: String(row[ctx.testUserIdKey] ?? row.userId ?? userId),
         createdAt: String(row.createdAt ?? row.$createdAt),
         stream: String(row.stream ?? "General"),
         difficulty: String(row.difficulty ?? "Mixed"),
@@ -448,7 +460,7 @@ export async function saveTestAttemptForUser(
     tableId: ctx.testDetailsTableId,
     rowId: ID.unique(),
     data: {
-      userId,
+      [ctx.testUserIdKey]: userId,
       createdAt,
       stream,
       difficulty,
