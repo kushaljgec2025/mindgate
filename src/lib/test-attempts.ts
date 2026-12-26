@@ -163,53 +163,77 @@ async function ensureColumns(
     return;
   }
 
-  for (const spec of missing) {
-    try {
-      if (spec.kind === "string") {
-        await tablesDB.createStringColumn({
-          databaseId,
-          tableId,
-          key: spec.key,
-          size: spec.size,
-          required: spec.required,
-        });
-      } else if (spec.kind === "integer") {
-        await tablesDB.createIntegerColumn({
-          databaseId,
-          tableId,
-          key: spec.key,
-          required: spec.required,
-        });
-      } else {
-        await tablesDB.createBooleanColumn({
-          databaseId,
-          tableId,
-          key: spec.key,
-          required: spec.required,
-        });
+  await Promise.all(
+    missing.map(async (spec) => {
+      try {
+        if (spec.kind === "string") {
+          await tablesDB.createStringColumn({
+            databaseId,
+            tableId,
+            key: spec.key,
+            size: spec.size,
+            required: spec.required,
+          });
+        } else if (spec.kind === "integer") {
+          await tablesDB.createIntegerColumn({
+            databaseId,
+            tableId,
+            key: spec.key,
+            required: spec.required,
+          });
+        } else {
+          await tablesDB.createBooleanColumn({
+            databaseId,
+            tableId,
+            key: spec.key,
+            required: spec.required,
+          });
+        }
+      } catch (err) {
+        if (!isConflictError(err)) {
+          throw err;
+        }
       }
-    } catch (err) {
-      if (!isConflictError(err)) {
-        throw err;
-      }
-    }
-  }
+    })
+  );
 
-  // Wait briefly for newly created columns to become available in Appwrite
+  // Wait for newly created columns to become available in Appwrite
   const requiredKeys = new Set(specs.map((s) => s.key));
-  for (let attempt = 0; attempt < 10; attempt++) {
+  let lastStatuses: string[] = [];
+  for (let attempt = 0; attempt < 90; attempt++) {
     const check = await tablesDB.listColumns({
       databaseId,
       tableId,
       queries: [Query.limit(100)],
     });
+
+    const failedCol = check.columns.find(
+      (c) =>
+        requiredKeys.has(c.key) &&
+        (c.status === "failed" || c.status === "stuck")
+    );
+    if (failedCol) {
+      throw new Error(
+        `Appwrite column "${failedCol.key}" on table "${tableId}" failed with status "${failedCol.status}": ${failedCol.error || "unknown error"}`
+      );
+    }
+
+    lastStatuses = Array.from(requiredKeys).map((key) => {
+      const col = check.columns.find((c) => c.key === key);
+      return `${key}:${col ? col.status : "missing"}`;
+    });
+
     const allReady = Array.from(requiredKeys).every((key) => {
       const col = check.columns.find((c) => c.key === key);
       return col && col.status === "available";
     });
     if (allReady) return;
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
+
+  throw new Error(
+    `Timed out waiting for Appwrite columns on table "${tableId}" (${lastStatuses.join(", ")}).`
+  );
 }
 
 async function getAppwriteTestContext(): Promise<AppwriteContext> {
