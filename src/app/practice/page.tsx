@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
-import { ArrowLeft, Brain, Settings } from "lucide-react";
+import { ArrowLeft, Brain, PauseCircle, Play, Settings } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -64,8 +64,44 @@ export default function PracticePage() {
   };
 
   const setQuestions = useZustandStore((state) => state.setQuizQuestions);
+  const pausedTest = useZustandStore((state) => state.pausedTest);
+  const clearPausedTest = useZustandStore((state) => state.clearPausedTest);
+  const setResumeRequested = useZustandStore(
+    (state) => state.setResumeRequested
+  );
   const router = useRouter();
+
+  const hasPausedDraft = Boolean(
+    pausedTest &&
+      Array.isArray(pausedTest.questions) &&
+      pausedTest.questions.length > 0
+  );
+
+  const confirmReplacePausedDraft = () => {
+    if (!hasPausedDraft) return true;
+    const ok = window.confirm(
+      `You have a paused test saved (Question ${
+        (pausedTest.currentQuestion ?? 0) + 1
+      } of ${
+        pausedTest.questions.length
+      }). Starting a new practice session will replace it. Continue?`
+    );
+    if (ok) {
+      clearPausedTest();
+      fetch("/api/paused-test", { method: "DELETE" }).catch(() => {});
+    }
+    return ok;
+  };
+
+  const handleResumeDraftFromPractice = () => {
+    if (!hasPausedDraft) return;
+    setQuestions(pausedTest.questions);
+    setResumeRequested(true);
+    router.push("/quiz");
+  };
+
   const generateQuestions = async () => {
+    if (!confirmReplacePausedDraft()) return;
     setLoading(true);
     const config = {
       stream: selectedStream,
@@ -90,9 +126,10 @@ export default function PracticePage() {
       console.log("Status:", res.status);
 
       if (!res.ok) {
-        const errorText = await res.text();
-        console.log("Server error response:", errorText);
-        throw new Error("Failed to generate questions");
+        const errBody = await res.json().catch(() => null);
+        const message =
+          errBody?.error || `Failed to generate questions (${res.status})`;
+        throw new Error(message);
       }
 
       const response = await res.json();
@@ -105,10 +142,14 @@ export default function PracticePage() {
 
       setQuestions(response);
       router.push("/quiz");
-      showToast("Questions generated successfully!", "success");
+      showToast(`Generated ${response.length} questions!`, "success");
     } catch (error) {
       console.error("FULL ERROR:", error);
-      showToast("Failed to generate questions catch", "error");
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to generate questions. Please try again.";
+      showToast(message, "error");
     } finally {
       setLoading(false);
     }
@@ -123,28 +164,45 @@ export default function PracticePage() {
 
   const startBranchQuestionBank = () => {
     if (activeBank.length === 0) return;
+    if (!confirmReplacePausedDraft()) return;
 
-    const filteredByTopic =
-      selectedTopics.length > 0
-        ? activeBank.filter((q) => selectedTopics.includes(q.topic))
-        : activeBank;
-
-    const pool = filteredByTopic.length > 0 ? filteredByTopic : activeBank;
-
-    // Sort matching difficulty first while keeping diagram questions handy
+    const targetCount = questionCount[0];
     const targetDifficulty = getDifficultyLabel(difficulty[0]);
-    const sorted = [...pool].sort((a, b) => {
-      const diffScoreA = a.difficulty === targetDifficulty ? 0 : 1;
-      const diffScoreB = b.difficulty === targetDifficulty ? 0 : 1;
-      if (diffScoreA !== diffScoreB) return diffScoreA - diffScoreB;
-      const diagScoreA = a.diagramSvg || a.imageUrl ? 0 : 1;
-      const diagScoreB = b.diagramSvg || b.imageUrl ? 0 : 1;
-      return diagScoreA - diagScoreB;
-    });
 
-    const selected = sorted.slice(0, questionCount[0]);
+    const sortPool = (list: typeof activeBank) =>
+      [...list].sort((a, b) => {
+        const diffScoreA = a.difficulty === targetDifficulty ? 0 : 1;
+        const diffScoreB = b.difficulty === targetDifficulty ? 0 : 1;
+        if (diffScoreA !== diffScoreB) return diffScoreA - diffScoreB;
+        const diagScoreA = a.diagramSvg || a.imageUrl ? 0 : 1;
+        const diagScoreB = b.diagramSvg || b.imageUrl ? 0 : 1;
+        return diagScoreA - diagScoreB;
+      });
+
+    // 1) Prioritize questions from the user's selected topics
+    const matchingTopics =
+      selectedTopics.length > 0
+        ? sortPool(activeBank.filter((q) => selectedTopics.includes(q.topic)))
+        : sortPool(activeBank);
+
+    const selected = [...matchingTopics.slice(0, targetCount)];
+
+    // 2) If selected topics had fewer questions than requested, top up from the
+    //    rest of the branch bank so the user gets the exact requested count
+    if (selected.length < targetCount) {
+      const usedIds = new Set(selected.map((q) => q.id));
+      const extras = sortPool(activeBank.filter((q) => !usedIds.has(q.id)));
+      selected.push(...extras.slice(0, targetCount - selected.length));
+    }
+
     setQuestions(selected);
-    toast.success(`Loaded ${selected.length} ${selectedStream} GATE questions!`);
+    const toppedUp =
+      selectedTopics.length > 0 && matchingTopics.length < selected.length;
+    toast.success(
+      toppedUp
+        ? `Loaded ${selected.length} ${selectedStream} GATE questions (topped up from related topics).`
+        : `Loaded ${selected.length} ${selectedStream} GATE questions!`
+    );
     router.push("/quiz");
   };
 
@@ -404,6 +462,36 @@ export default function PracticePage() {
                 </div>
               </CardContent>
             </Card>
+
+            {hasPausedDraft && (
+              <Card className="border-amber-500/50 bg-gradient-to-br from-amber-600/15 to-gray-900 shadow-lg">
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <PauseCircle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        Paused Test In Progress
+                      </p>
+                      <p className="text-xs text-gray-300 mt-0.5">
+                        Question {(pausedTest.currentQuestion ?? 0) + 1} of{" "}
+                        {pausedTest.questions.length}. Starting a new session
+                        will replace your saved draft.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleResumeDraftFromPractice}
+                    className="w-full bg-gray-800 border-amber-500/50 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
+                  >
+                    <Play className="h-3.5 w-3.5 mr-1.5" />
+                    Resume Paused Test
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
 
             <Button
               className={`w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white hover:from-amber-400/90 hover:to-amber-600/90 

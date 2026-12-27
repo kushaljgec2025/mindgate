@@ -168,3 +168,22 @@
   background-size: 200% 200%;
   animation: gradient 3s ease infinite;
 }
+
+/* Crisp KaTeX rendering tuned for MindGate dark theme */
+.katex {
+  font-size: 1.05em;
+  color: inherit;
+}
+
+.katex-display {
+  margin: 0.5rem 0;
+  padding: 0.35rem 0.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 0.375rem;
+}
+
+.katex .frac-line,
+.katex .sqrt-line {
+  border-color: currentColor;
+}

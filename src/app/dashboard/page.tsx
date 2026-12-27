@@ -10,8 +10,19 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { BookOpen, Brain, Clock, Target, Trophy, Zap } from "lucide-react";
+import {
+  BookOpen,
+  Brain,
+  Clock,
+  PauseCircle,
+  Play,
+  Target,
+  Trash2,
+  Trophy,
+  Zap,
+} from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Header from "../_components/Header/page";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,8 +51,16 @@ const recentActivities = [
 
 export default function Dashboard() {
   const { user, isLoaded } = useUser();
+  const router = useRouter();
 
   const setUserDetails = useZustandStore((state) => state.setUserDetails);
+  const pausedTest = useZustandStore((state) => state.pausedTest);
+  const setPausedTest = useZustandStore((state) => state.setPausedTest);
+  const setQuizQuestions = useZustandStore((state) => state.setQuizQuestions);
+  const setResumeRequested = useZustandStore(
+    (state) => state.setResumeRequested
+  );
+  const clearPausedTest = useZustandStore((state) => state.clearPausedTest);
   const [stats, setStats] = useState({
     questionsAttempted: 0,
     correctAnswers: 0,
@@ -50,6 +69,29 @@ export default function Dashboard() {
     rank: 0,
   });
   const [loading, setLoading] = useState(true);
+
+  const formatRemainingTime = (seconds: number) => {
+    const safe = Math.max(0, Math.trunc(Number(seconds || 0)));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+  };
+
+  const handleResumePausedTest = () => {
+    if (!pausedTest || !Array.isArray(pausedTest.questions)) return;
+    setQuizQuestions(pausedTest.questions);
+    setResumeRequested(true);
+    router.push("/quiz");
+  };
+
+  const handleDiscardPausedTest = async () => {
+    clearPausedTest();
+    try {
+      await fetch("/api/paused-test", { method: "DELETE" });
+    } catch {
+      // Ignore network errors after local clear
+    }
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -84,7 +126,27 @@ export default function Dashboard() {
     };
 
     fetchStats();
-  }, [user]);
+
+    // Check cross-device paused draft in Appwrite (if Test_Details is configured)
+    const fetchRemotePausedTest = async () => {
+      try {
+        const res = await fetch("/api/paused-test", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (
+          data?.pausedTest &&
+          Array.isArray(data.pausedTest.questions) &&
+          data.pausedTest.questions.length > 0
+        ) {
+          setPausedTest(data.pausedTest);
+        }
+      } catch {
+        // Keep localStorage draft intact if offline or unconfigured
+      }
+    };
+
+    fetchRemotePausedTest();
+  }, [user, setPausedTest, setUserDetails]);
 
   if (!isLoaded || !user) {
     return (
@@ -111,6 +173,55 @@ export default function Dashboard() {
             Your AI-powered companion for GATE success
           </p>
         </div>
+
+        {/* Resume Paused Test Banner */}
+        {pausedTest &&
+          Array.isArray(pausedTest.questions) &&
+          pausedTest.questions.length > 0 && (
+            <Card className="mb-8 border-amber-500/50 bg-gradient-to-r from-amber-600/15 via-gray-800 to-gray-900 shadow-xl">
+              <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="p-2 rounded-lg bg-amber-500/20 border border-amber-500/40 shrink-0">
+                    <PauseCircle className="h-6 w-6 text-amber-400" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-white">
+                      Resume Paused Test
+                    </p>
+                    <p className="text-sm text-gray-300">
+                      Question {(pausedTest.currentQuestion ?? 0) + 1} of{" "}
+                      {pausedTest.questions.length} •{" "}
+                      {Object.keys(pausedTest.answers || {}).length} attempted •{" "}
+                      <span className="text-amber-300 font-medium">
+                        {formatRemainingTime(pausedTest.timeLeft)} remaining
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDiscardPausedTest}
+                    className="bg-gray-800 border-gray-600 text-gray-300 hover:bg-gray-700 hover:text-white"
+                  >
+                    <Trash2 className="h-4 w-4 mr-1" />
+                    Discard
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleResumePausedTest}
+                    className="flex-1 sm:flex-initial bg-gradient-to-r from-amber-400 to-amber-600 text-white border-0"
+                  >
+                    <Play className="h-4 w-4 mr-1.5" />
+                    Resume Test
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
         {/* Stats Cards */}
         {/* Questions Attempted*/}

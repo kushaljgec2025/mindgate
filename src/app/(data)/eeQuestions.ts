@@ -279,4 +279,81 @@ export const eeGateQuestions: Question[] = [
     explanation:
       "In a balanced 3-phase system, only the positive-sequence component exists; negative and zero-sequence components are zero.",
   },
+  {
+    id: "ee-cs-2",
+    stream: "Electrical Engineering",
+    topic: "Control Systems",
+    difficulty: "Easy",
+    question:
+      "In a Bode plot, a single real pole at ω = ωc contributes a high-frequency magnitude slope of:",
+    options: ["+20 dB/decade", "−20 dB/decade", "−40 dB/decade", "0 dB/decade"],
+    correct: 1,
+    explanation:
+      "Each simple pole introduces a −20 dB/decade slope beyond its corner frequency ωc and a −90° total phase shift.",
+  },
+  {
+    id: "ee-pe-2",
+    stream: "Electrical Engineering",
+    topic: "Power Electronics",
+    difficulty: "Easy",
+    question:
+      "In an ideal DC-DC buck (step-down) converter operating in continuous conduction mode (CCM) with duty ratio D = 0.4 and Vin = 20 V, what is the average output voltage Vo?",
+    options: ["5 V", "8 V", "12 V", "50 V"],
+    correct: 1,
+    explanation:
+      "For an ideal buck converter in CCM, Vo = D · Vin = 0.4 × 20 V = 8 V.",
+  },
+  {
+    id: "ee-ae-2",
+    stream: "Electrical Engineering",
+    topic: "Analog Electronics",
+    difficulty: "Easy",
+    question:
+      "What is the Common-Mode Rejection Ratio (CMRR) of an ideal differential amplifier?",
+    options: ["0", "1", "100", "Infinity"],
+    correct: 3,
+    explanation:
+      "CMRR = |Ad / Acm|. An ideal op-amp has zero common-mode gain (Acm = 0), so CMRR = ∞.",
+  },
+  {
+    id: "ee-de-2",
+    stream: "Electrical Engineering",
+    topic: "Digital Electronics",
+    difficulty: "Easy",
+    question:
+      "By De Morgan's theorem, the Boolean complement (A + B)' is equivalent to:",
+    options: ["A' + B'", "A' · B'", "A · B", "(A · B)'"],
+    correct: 1,
+    explanation:
+      "De Morgan's law states that the complement of a sum equals the product of the complements: (A + B)' = A' · B'.",
+  },
+  {
+    id: "ee-meas-2",
+    stream: "Electrical Engineering",
+    topic: "Measurements",
+    difficulty: "Medium",
+    question:
+      "Which method is commonly used to measure very low resistance (less than 1 Ω) accurately by eliminating lead and contact resistance?",
+    options: [
+      "Megger",
+      "Kelvin's double bridge",
+      "Schering bridge",
+      "Wien bridge",
+    ],
+    correct: 1,
+    explanation:
+      "Kelvin's double bridge is specifically designed to measure low resistances (< 1 Ω) accurately by cancelling lead and contact errors.",
+  },
+  {
+    id: "ee-ss-2",
+    stream: "Electrical Engineering",
+    topic: "Signals & Systems",
+    difficulty: "Medium",
+    question:
+      "The convolution of any continuous-time signal x(t) with the shifted Dirac delta δ(t − t0) equals:",
+    options: ["x(t)", "x(t + t0)", "x(t − t0)", "δ(t)"],
+    correct: 2,
+    explanation:
+      "By the sifting property of convolution, x(t) * δ(t − t0) = x(t − t0).",
+  },
 ];

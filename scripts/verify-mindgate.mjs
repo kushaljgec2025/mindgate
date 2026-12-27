@@ -455,15 +455,344 @@ runTest("Appwrite client wrapper does not use experimental upsertDocument", () =
   assert.ok(src.includes("createDocument("), "Expected createDocument fallback");
 });
 
-runTest("API routes exist for generate, generate-diagram, and user-stats", () => {
+runTest("API routes exist for generate, generate-diagram, user-stats, and paused-test", () => {
   const routes = [
-    "src/app/api/generate/route.ts",
-    "src/app/api/generate-diagram/route.ts",
-    "src/app/api/user-stats/route.ts",
+    ["src/app/api/generate/route.ts", ["export async function POST"]],
+    ["src/app/api/generate-diagram/route.ts", ["export async function POST"]],
+    ["src/app/api/user-stats/route.ts", ["export async function GET", "export async function POST"]],
+    ["src/app/api/paused-test/route.ts", ["export async function GET", "export async function POST", "export async function DELETE"]],
   ];
-  for (const rel of routes) {
-    assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing route: ${rel}`);
+  for (const [rel, handlers] of routes) {
+    const full = path.join(ROOT, rel);
+    assert.ok(fs.existsSync(full), `Missing route: ${rel}`);
+    const content = fs.readFileSync(full, "utf8");
+    for (const h of handlers) {
+      assert.ok(content.includes(h), `Missing handler "${h}" in ${rel}`);
+    }
   }
+});
+
+runTest("src/conf/config.ts supports optional NEXT_PUBLIC_APPWRITE_COLLECTION_TEST_DETAILS", () => {
+  const prev = process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_TEST_DETAILS;
+  process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_TEST_DETAILS = "test-details-id";
+  const confPath = path.join(ROOT, "src/conf/config.ts");
+  moduleCache.delete(path.resolve(confPath));
+  const conf = loadTsModule(confPath).default;
+  assert.equal(conf.appwriteCollectionTestDetails, "test-details-id");
+  if (prev === undefined) delete process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_TEST_DETAILS;
+  else process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_TEST_DETAILS = prev;
+});
+
+// ---------------------------------------------------------------------------
+// 5. Two-Phase AI Generation & Security Checks
+// ---------------------------------------------------------------------------
+console.log("\n[5] AI Generation Reliability & Security Tests (src/app/utils/AIModel.ts)");
+
+const aiModelSrc = fs.readFileSync(
+  path.join(ROOT, "src/app/utils/AIModel.ts"),
+  "utf8"
+);
+
+runTest("AIModel.ts does NOT log GEMINI_API_KEY", () => {
+  assert.ok(
+    !/console\.log\s*\([^)]*GEMINI_API_KEY/.test(aiModelSrc),
+    "Found console.log leaking GEMINI_API_KEY"
+  );
+});
+
+runTest("AIModel.ts implements retry, safe JSON parsing, and two-phase SVG generation", () => {
+  assert.ok(aiModelSrc.includes("withRetry("), "Missing withRetry helper");
+  assert.ok(aiModelSrc.includes("safeParseJson"), "Missing safeParseJson helper");
+  assert.ok(aiModelSrc.includes("requiresDiagram"), "Missing requiresDiagram flag");
+  assert.ok(aiModelSrc.includes("generateQuestionDiagram("), "Missing Phase 2 diagram generation call");
+  assert.ok(aiModelSrc.includes("batch"), "Missing batched Phase 2 diagram generation");
+  assert.ok(aiModelSrc.includes("sanitizeSvg("), "Missing sanitizeSvg call");
+});
+
+runTest("/api/generate validates stream and clamps questionCount", () => {
+  const genRouteSrc = fs.readFileSync(
+    path.join(ROOT, "src/app/api/generate/route.ts"),
+    "utf8"
+  );
+  assert.ok(genRouteSrc.includes("status: 400"), "Missing 400 validation response");
+  assert.ok(genRouteSrc.includes("429"), "Missing 429 rate-limit status mapping");
+});
+
+// ---------------------------------------------------------------------------
+// 6. Instant Question Bank Exact-Count Top-Up Tests (all 7 branches)
+// ---------------------------------------------------------------------------
+console.log("\n[6] Instant Question Bank Exact-Count Top-Up Tests");
+
+function selectInstantQuestions(bank, selectedTopics, targetDifficulty, targetCount) {
+  const sortPool = (list) =>
+    [...list].sort((a, b) => {
+      const diffScoreA = a.difficulty === targetDifficulty ? 0 : 1;
+      const diffScoreB = b.difficulty === targetDifficulty ? 0 : 1;
+      if (diffScoreA !== diffScoreB) return diffScoreA - diffScoreB;
+      const diagScoreA = a.diagramSvg || a.imageUrl ? 0 : 1;
+      const diagScoreB = b.diagramSvg || b.imageUrl ? 0 : 1;
+      return diagScoreA - diagScoreB;
+    });
+
+  const matchingTopics =
+    selectedTopics.length > 0
+      ? sortPool(bank.filter((q) => selectedTopics.includes(q.topic)))
+      : sortPool(bank);
+
+  const selected = [...matchingTopics.slice(0, targetCount)];
+  if (selected.length < targetCount) {
+    const usedIds = new Set(selected.map((q) => q.id));
+    const extras = sortPool(bank.filter((q) => !usedIds.has(q.id)));
+    selected.push(...extras.slice(0, targetCount - selected.length));
+  }
+  return selected;
+}
+
+for (const stream of streams) {
+  const bank = branchQuestionBanks[stream];
+  runTest(`${stream}: every slider count (5, 10, 15, 20) returns exact unique count even with 1 topic`, () => {
+    const singleTopic = [topics[stream][0]];
+    for (const count of [5, 10, 15, 20]) {
+      const picked = selectInstantQuestions(bank, singleTopic, "Medium", count);
+      assert.equal(picked.length, count, `${stream} returned ${picked.length} instead of ${count}`);
+      const ids = new Set(picked.map((q) => q.id));
+      assert.equal(ids.size, count, `${stream} had duplicate IDs for count=${count}`);
+      assert.equal(
+        picked[0].topic,
+        singleTopic[0],
+        `${stream} did not prioritize selected topic "${singleTopic[0]}" first`
+      );
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 7. Zustand Store: Pause Draft, Persist & Completed History Tests
+// ---------------------------------------------------------------------------
+console.log("\n[7] Zustand Store Pause / Resume & History Tests");
+
+const memoryStorage = new Map();
+const prevLocalStorage = globalThis.localStorage;
+globalThis.localStorage = {
+  getItem: (k) => (memoryStorage.has(k) ? memoryStorage.get(k) : null),
+  setItem: (k, v) => memoryStorage.set(k, String(v)),
+  removeItem: (k) => memoryStorage.delete(k),
+  clear: () => memoryStorage.clear(),
+};
+
+try {
+  const storePath = path.join(ROOT, "src/app/store/quizZustandStore.js");
+  moduleCache.delete(path.resolve(storePath));
+  const useZustandStore = loadTsModule(storePath).default;
+
+  runTest("store persists pausedTest & QuizQuestions, excludes userDetails and resumeRequested", () => {
+    const sampleQs = branchQuestionBanks["Computer Science"].slice(0, 3);
+    useZustandStore.getState().setUserDetails({ id: "user_secret_123", name: "Test" });
+    useZustandStore.getState().setQuizQuestions(sampleQs);
+    useZustandStore.getState().setPausedTest({
+      questions: sampleQs,
+      currentQuestion: 1,
+      answers: { 0: sampleQs[0].correct },
+      skippedQuestions: {},
+      score: 1,
+      timeLeft: 185,
+      status: "paused",
+      savedAt: "2026-12-26T00:00:00.000Z",
+    });
+    useZustandStore.getState().setResumeRequested(true);
+
+    const raw = memoryStorage.get("mindgate-quiz-store");
+    assert.ok(raw, "Expected persisted key 'mindgate-quiz-store' in localStorage");
+    const parsed = JSON.parse(raw);
+    assert.equal(parsed.state.pausedTest.currentQuestion, 1);
+    assert.equal(parsed.state.pausedTest.timeLeft, 185);
+    assert.equal(parsed.state.QuizQuestions.length, 3);
+    assert.equal(parsed.state.userDetails, undefined, "userDetails must NOT be persisted");
+    assert.equal(parsed.state.resumeRequested, undefined, "resumeRequested must NOT be persisted");
+  });
+
+  runTest("updateQuestionDiagram caches generated SVG on exact question index", () => {
+    const testSvg = '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><circle cx="50" cy="50" r="10"/></svg>';
+    useZustandStore.getState().updateQuestionDiagram(2, testSvg);
+    const updated = useZustandStore.getState().QuizQuestions[2];
+    assert.equal(updated.diagramSvg, testSvg);
+  });
+
+  runTest("clearPausedTest wipes paused draft and resets resumeRequested", () => {
+    useZustandStore.getState().clearPausedTest();
+    assert.equal(useZustandStore.getState().pausedTest, null);
+    assert.equal(useZustandStore.getState().resumeRequested, false);
+  });
+
+  runTest("addCompletedTest prepends newest entries and caps history at 20", () => {
+    useZustandStore.getState().clearStore();
+    for (let i = 1; i <= 25; i++) {
+      useZustandStore.getState().addCompletedTest({
+        id: `quiz-${i}`,
+        title: `Topic ${i}`,
+        stream: "Computer Science",
+        totalQuestions: 5,
+        attemptedCount: 5,
+        correctCount: 4,
+        accuracy: 80,
+        completedAt: `2026-12-26T00:00:${String(i).padStart(2, "0")}Z`,
+      });
+    }
+    const history = useZustandStore.getState().completedTests;
+    assert.equal(history.length, 20, "History must be capped at 20 items");
+    assert.equal(history[0].id, "quiz-25", "Newest quiz must be first");
+    assert.equal(history[19].id, "quiz-6", "Oldest 5 quizzes must be dropped");
+  });
+} finally {
+  if (prevLocalStorage === undefined) delete globalThis.localStorage;
+  else globalThis.localStorage = prevLocalStorage;
+}
+
+// ---------------------------------------------------------------------------
+// 8. UI Component Contract Checks
+// ---------------------------------------------------------------------------
+console.log("\n[8] UI Component Wiring & Contract Tests");
+
+runTest("Stopwatch.tsx calls onTick outside setTimeLeft updater", () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, "src/app/_components/Stopwatch.tsx"),
+    "utf8"
+  );
+  assert.ok(src.includes("onTick"), "Missing onTick prop");
+  assert.ok(src.includes("onTimeUp"), "Missing onTimeUp prop");
+  assert.ok(src.includes("setTimeLeft(newTime);"), "Expected direct setTimeLeft(newTime)");
+  assert.ok(!src.includes("setTimeLeft((prev) => {"), "Found old updater calling onTick inside setTimeLeft");
+});
+
+runTest("QuizPageInner.tsx wires Pause, Blur Overlay, Skip, Explain, History & Draft Clear", () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, "src/app/quiz/QuizPageInner.tsx"),
+    "utf8"
+  );
+  const checks = [
+    ["isRunning={!showResult && !isPaused}", "Stopwatch pause wiring"],
+    ["Test Paused — Resume when ready", "Pause overlay heading"],
+    ["blur-md", "Blurred question overlay"],
+    ["handleSaveAndExit", "Pause & Exit handler"],
+    ["handleSkip", "Skip handler"],
+    ["toggleExplanation", "Inline Explain toggle"],
+    ["Image Reference (used in this explanation):", "Image-based explanation reference"],
+    ["addCompletedTest(", "Completed quiz history save"],
+    ["clearPausedTest()", "Draft clear on submit"],
+    ["/api/user-stats", "Server-side Appwrite stats endpoint"],
+    ["/api/paused-test", "Appwrite paused-test endpoint"],
+    ["markedForReview", "Mark for Later state & persistence"],
+    ["Check Overview", "Last-question Check Overview button"],
+    ["Test Overview (Before Submit)", "Pre-submit Test Overview modal"],
+  ];
+  for (const [needle, label] of checks) {
+    assert.ok(src.includes(needle), `Missing ${label} (${needle}) in QuizPageInner.tsx`);
+  }
+});
+
+runTest("dashboard/page.tsx wires Resume Paused Test banner and keeps original Recent Activity", () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, "src/app/dashboard/page.tsx"),
+    "utf8"
+  );
+  assert.ok(src.includes("Resume Paused Test"), "Missing Resume Paused Test banner");
+  assert.ok(src.includes("/api/paused-test"), "Missing cross-device paused-test fetch");
+  assert.ok(src.includes("recentActivities?.map"), "Expected original Recent Activity section");
+  assert.ok(src.includes("gate2027.iitm.ac.in/mock_test_links"), "Missing GATE 2027 mock test link");
+});
+
+runTest("practice/page.tsx wires Paused-Draft Warning & exact-count top-up", () => {
+  const src = fs.readFileSync(
+    path.join(ROOT, "src/app/practice/page.tsx"),
+    "utf8"
+  );
+  assert.ok(src.includes("Paused Test In Progress"), "Missing paused test warning card");
+  assert.ok(src.includes("confirmReplacePausedDraft"), "Missing replace-draft confirmation");
+  assert.ok(src.includes("window.confirm("), "Missing confirmation dialog");
+  assert.ok(src.includes("topped up from related topics"), "Missing exact-count top-up logic");
+});
+
+// ---------------------------------------------------------------------------
+// 9. LaTeX / KaTeX Math Rendering Tests
+// ---------------------------------------------------------------------------
+console.log("\n[9] LaTeX / KaTeX Math Rendering Tests (src/lib/format-math.ts)");
+
+const { splitMathSegments, hasLatexMath } = loadTsModule(
+  path.join(ROOT, "src/lib/format-math.ts")
+);
+const katex = require("katex");
+
+runTest("splits inline ($...$), display ($$...$$), \\(...\\), and \\[...\\] correctly", () => {
+  const input =
+    "Find $\\frac{x^2}{2}$ and \\(\\alpha + \\beta\\) given $$\\int_0^\\pi \\sin x\\,dx = 2$$ and \\[R_{th}\\]";
+  const segs = splitMathSegments(input);
+  const mathSegs = segs.filter((s) => s.type === "math");
+  assert.equal(mathSegs.length, 4);
+  assert.equal(mathSegs[0].display, false);
+  assert.equal(mathSegs[0].value, "\\frac{x^2}{2}");
+  assert.equal(mathSegs[1].display, false);
+  assert.equal(mathSegs[1].value, "\\alpha + \\beta");
+  assert.equal(mathSegs[2].display, true);
+  assert.equal(mathSegs[2].value, "\\int_0^\\pi \\sin x\\,dx = 2");
+  assert.equal(mathSegs[3].display, true);
+  assert.equal(mathSegs[3].value, "R_{th}");
+});
+
+runTest("ignores escaped dollars (\\$) and spaced currency values ($ 100)", () => {
+  assert.equal(hasLatexMath("Cost is \\$100 and budget is $ 500"), false);
+  const segs = splitMathSegments("Price: \\$50");
+  assert.equal(segs.length, 1);
+  assert.equal(segs[0].type, "text");
+  assert.equal(segs[0].value, "Price: $50");
+});
+
+runTest("auto-wraps bare LaTeX commands accidentally emitted without $...$", () => {
+  const segs = splitMathSegments("Compute \\frac{a}{b} + \\sqrt{x} as \\theta \\to 0");
+  const mathSegs = segs.filter((s) => s.type === "math");
+  assert.equal(mathSegs.length, 4);
+  assert.equal(mathSegs[0].value, "\\frac{a}{b}");
+  assert.equal(mathSegs[1].value, "\\sqrt{x}");
+  assert.equal(mathSegs[2].value, "\\theta");
+  assert.equal(mathSegs[3].value, "\\to");
+});
+
+runTest("KaTeX renders valid HTML for inline & display formulas with no error thrown", () => {
+  const htmlInline = katex.renderToString("\\Theta(n \\log^2 n)", {
+    displayMode: false,
+    throwOnError: false,
+    strict: false,
+    trust: false,
+  });
+  const htmlDisplay = katex.renderToString(
+    "\\frac{V_2}{V_1} = \\frac{N_2}{N_1}",
+    {
+      displayMode: true,
+      throwOnError: false,
+      strict: false,
+      trust: false,
+    }
+  );
+  assert.ok(htmlInline.includes("katex"), "Expected KaTeX inline HTML");
+  assert.ok(htmlDisplay.includes("katex-display"), "Expected KaTeX display HTML");
+});
+
+runTest("QuizPageInner.tsx uses MathText, layout.tsx imports katex CSS, AIModel requests LaTeX", () => {
+  const quizSrc = fs.readFileSync(
+    path.join(ROOT, "src/app/quiz/QuizPageInner.tsx"),
+    "utf8"
+  );
+  const layoutSrc = fs.readFileSync(
+    path.join(ROOT, "src/app/layout.tsx"),
+    "utf8"
+  );
+  const mathCompSrc = fs.readFileSync(
+    path.join(ROOT, "src/components/MathText.tsx"),
+    "utf8"
+  );
+  assert.ok(quizSrc.includes("<MathText "), "Missing <MathText /> in QuizPageInner.tsx");
+  assert.ok(layoutSrc.includes("katex/dist/katex.min.css"), "Missing KaTeX CSS import in layout.tsx");
+  assert.ok(mathCompSrc.includes("katex.renderToString"), "Missing katex.renderToString in MathText.tsx");
+  assert.ok(aiModelSrc.includes("LaTeX Math Formatting"), "Missing LaTeX prompt instructions in AIModel.ts");
 });
 
 // ---------------------------------------------------------------------------

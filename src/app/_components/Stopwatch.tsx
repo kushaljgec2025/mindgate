@@ -21,16 +21,14 @@ export default function Stopwatch({
     if (!isRunning || timeLeft <= 0) return;
 
     const timer = setTimeout(() => {
-      setTimeLeft((prev) => {
-        const newTime = prev - 1;
-        if (onTick) onTick(newTime);
-        if (newTime === 0 && onTimeUp) onTimeUp();
-        return newTime;
-      });
+      const newTime = timeLeft - 1;
+      setTimeLeft(newTime);
+      if (onTick) onTick(newTime);
+      if (newTime === 0 && onTimeUp) onTimeUp();
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [isRunning, timeLeft]);
+  }, [isRunning, timeLeft, onTick, onTimeUp]);
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
