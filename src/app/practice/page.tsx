@@ -58,8 +58,12 @@ export default function PracticePage() {
     }
   };
 
-  const setQuestions = useZustandStore((state) => state.setQuizQuestions);
+  const setQuizSession = useZustandStore((state) => state.setQuizSession);
   const router = useRouter();
+  const handleStreamChange = (stream: string) => {
+    setSelectedStream(stream);
+    setSelectedTopics([]);
+  };
   const generateQuestions = async () => {
     setLoading(true);
     const config = {
@@ -91,14 +95,21 @@ export default function PracticePage() {
       }
 
       const response = await res.json();
-      console.log("API response:", response);
+      const generatedQuestions = Array.isArray(response)
+        ? response
+        : response?.questions;
 
-      if (!Array.isArray(response) || response.length === 0) {
-        console.log("Invalid format received:", response);
+      if (!Array.isArray(generatedQuestions) || generatedQuestions.length === 0) {
         throw new Error("Invalid questions received");
       }
 
-      setQuestions(response);
+      setQuizSession({
+        questions: generatedQuestions,
+        sessionId: Array.isArray(response) ? null : (response?.sessionId ?? null),
+        sessionToken: Array.isArray(response)
+          ? null
+          : (response?.sessionToken ?? null),
+      });
       router.push("/quiz");
       showToast("Questions generated successfully!", "success");
     } catch (error) {
@@ -151,7 +162,7 @@ export default function PracticePage() {
               <CardContent>
                 <Select
                   value={selectedStream}
-                  onValueChange={setSelectedStream}
+                  onValueChange={handleStreamChange}
                 >
                   <SelectTrigger className="bg-gray-700 border-gray-600 text-white">
                     <SelectValue placeholder="Choose your stream" />

@@ -6,7 +6,9 @@
     "dev": "next dev --turbopack",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --test tests/*.test.ts",
+    "db:migrate:difficulty": "node scripts/migrate-user-stats-difficulty.mjs"
   },
   "dependencies": {
     "@clerk/backend": "^2.6.0",

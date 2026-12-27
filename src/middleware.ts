@@ -5,7 +5,12 @@ const isPrivateRoute = createRouteMatcher([
   "/dashboard(.*)",
   "/practice(.*)",
   "/quiz(.*)",
+  "/leaderboard(.*)",
   "/team-dashboard(.*)",
+  "/api/generate(.*)",
+  "/api/quiz(.*)",
+  "/api/leaderboard(.*)",
+  "/api/stats(.*)",
   "/api/team-overview(.*)",
 ]);
 
