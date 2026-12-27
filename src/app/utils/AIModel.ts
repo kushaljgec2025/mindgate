@@ -94,7 +94,6 @@ export const generateAIQuestions = async (config: {
   difficulty: string;
   questionCount: number;
 }) => {
-<<<<<<< HEAD
   const ai = getAIClient();
   const count = Math.min(Math.max(Math.trunc(config.questionCount || 5), 1), 25);
   const topicList =
@@ -107,27 +106,13 @@ export const generateAIQuestions = async (config: {
       model: MODEL_NAME,
       contents: `
 You are an expert in generating GATE exam preparation content.
-=======
-  const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-  });
-  console.log("KEY:", process.env.GEMINI_API_KEY);
-  const response = await ai.models.generateContent({
-    model: "gemini-3.5-flash-lite",
-    contents: `
-You are an expert in generating GATE exam preparation content. 
 
-Generate ${
-      config.questionCount
-    } high - quality multiple - choice questions based on ** previous year GATE questions **. 
->>>>>>> 27a2b6a4f14377f226e0a2ff52a2d99a4365a561
+Generate EXACTLY ${count} high-quality multiple-choice questions inspired by **previous year GATE questions**.
 
-Generate EXACTLY ${ count } high - quality multiple - choice questions inspired by ** previous year GATE questions **.
-
-      Parameters:
-- ** Stream:** ${ config.stream }
-    - ** Topics:** ${ topicList }
-    - ** Difficulty Level:** ${ config.difficulty }
+Parameters:
+- **Stream:** ${config.stream}
+- **Topics:** ${topicList}
+- **Difficulty Level:** ${config.difficulty}
 
 Format rules:
       1. Each question must have exactly 4 distinct options.

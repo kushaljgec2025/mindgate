@@ -439,14 +439,6 @@ export default function QuizPageInner() {
 
       const activeUserId = user?.id || userDetails?.id || "";
 
-      update_user_stats({
-        userid: activeUserId,
-        question_attempted: totalAttempted,
-        question_corrected: finalScore,
-        test_attempted: 1,
-        global_rank: 5, // Placeholder for now
-      });
-
       void saveTestAttempt(latestAnswers, activeUserId);
     }
   };
