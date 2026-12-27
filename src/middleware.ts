@@ -5,8 +5,10 @@ const isPrivateRoute = createRouteMatcher([
   "/dashboard(.*)",
   "/practice(.*)",
   "/quiz(.*)",
+  "/past-tests(.*)",
   "/team-dashboard(.*)",
   "/api/team-overview(.*)",
+  "/api/test-attempts(.*)",
 ]);
 
 // This middleware will run for all requests, protecting the specified routes
