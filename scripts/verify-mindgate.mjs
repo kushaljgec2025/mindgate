@@ -790,7 +790,12 @@ runTest("QuizPageInner.tsx uses MathText, layout.tsx imports katex CSS, AIModel 
     path.join(ROOT, "src/components/MathText.tsx"),
     "utf8"
   );
+  const pastTestsSrc = fs.readFileSync(
+    path.join(ROOT, "src/app/past-tests/page.tsx"),
+    "utf8"
+  );
   assert.ok(quizSrc.includes("<MathText "), "Missing <MathText /> in QuizPageInner.tsx");
+  assert.ok(pastTestsSrc.includes("<MathText "), "Missing <MathText /> in past-tests/page.tsx");
   assert.ok(layoutSrc.includes("katex/dist/katex.min.css"), "Missing KaTeX CSS import in layout.tsx");
   assert.ok(mathCompSrc.includes("katex.renderToString"), "Missing katex.renderToString in MathText.tsx");
   assert.ok(aiModelSrc.includes("LaTeX Math Formatting"), "Missing LaTeX prompt instructions in AIModel.ts");

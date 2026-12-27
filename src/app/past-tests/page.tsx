@@ -19,6 +19,7 @@ import {
   syncPendingLocalAttempts,
 } from "@/lib/local-test-attempts";
 import type { TestAttemptRecord } from "@/lib/test-attempts";
+import MathText from "@/components/MathText";
 import {
   ArrowLeft,
   Calendar,
@@ -391,7 +392,7 @@ export default function PastTestsPage() {
                                 </div>
 
                                 <p className="text-white font-medium leading-relaxed">
-                                  {q.question}
+                                  <MathText text={q.question} />
                                 </p>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -415,7 +416,9 @@ export default function PastTestsPage() {
                                         key={optIdx}
                                         className={`p-2.5 rounded border text-sm flex items-center justify-between gap-2 ${optStyle}`}
                                       >
-                                        <span>{opt}</span>
+                                        <span>
+                                          <MathText text={opt} />
+                                        </span>
                                         <span className="text-xs font-medium shrink-0">
                                           {isCorrectOpt && isUserChoice
                                             ? "Your Answer ✓"
@@ -437,8 +440,11 @@ export default function PastTestsPage() {
                                       Solution:
                                     </p>
                                     <p className="text-amber-100 leading-relaxed">
-                                      {q.explanation ||
-                                        "No explanation provided."}
+                                      {q.explanation ? (
+                                        <MathText text={q.explanation} />
+                                      ) : (
+                                        "No explanation provided."
+                                      )}
                                     </p>
                                   </div>
                                 </div>
