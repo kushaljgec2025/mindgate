@@ -34,13 +34,6 @@ import {
 } from "@/lib/local-test-attempts";
 import type { TestAttemptRecord } from "@/lib/test-attempts";
 
-type UserStats = {
-  userid: string;
-  question_attempted: number;
-  question_corrected: number;
-  test_attempted: number;
-  global_rank: number;
-};
 export default function QuizPageInner() {
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string>("");
@@ -158,29 +151,6 @@ export default function QuizPageInner() {
     }
   };
 
-  const update_user_stats = async (stats: UserStats) => {
-    if (!stats.userid) return console.warn("No user ID found.");
-
-    try {
-      const res = await fetch("/api/user-stats", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          question_attempted: stats.question_attempted,
-          question_corrected: stats.question_corrected,
-          global_rank: stats.global_rank,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        console.warn("Unable to save user stats:", errData?.error || res.status);
-      }
-    } catch (error) {
-      console.warn("Error updating user stats:", error);
-    }
-  };
-
   const saveTestAttempt = async (
     latestAnswers: Record<number, number>,
     activeUserId: string
@@ -241,7 +211,6 @@ export default function QuizPageInner() {
     const finalScore = quizQuestions.reduce((total, q, idx) => {
       return latestAnswers[idx] === q.correct ? total + 1 : total;
     }, 0);
-    const totalAttempted = Object.keys(latestAnswers).length;
 
     setScore(finalScore);
     setShowResult(true);
@@ -249,13 +218,6 @@ export default function QuizPageInner() {
     if (!statsSubmittedRef.current) {
       statsSubmittedRef.current = true;
       const activeUserId = user?.id || userDetails?.id || "";
-      update_user_stats({
-        userid: activeUserId,
-        question_attempted: totalAttempted,
-        question_corrected: finalScore,
-        test_attempted: 1,
-        global_rank: 5, // Placeholder for now
-      });
       void saveTestAttempt(latestAnswers, activeUserId);
     }
   };

@@ -47,8 +47,10 @@ type AppwriteContext = {
   databaseId: string;
   testDetailsTableId: string;
   questionAttemptsTableId: string;
+  userStatsTableId: string | null;
   testColumns: AppwriteColumnInfo[];
   questionColumns: AppwriteColumnInfo[];
+  userStatsColumns: AppwriteColumnInfo[];
   testUserIdKey: string;
   questionTestIdKey: string;
 };
@@ -96,6 +98,16 @@ function isConflictError(error: unknown): boolean {
     err.type === "table_already_exists" ||
     err.type === "attribute_already_exists" ||
     err.type === "column_already_exists"
+  );
+}
+
+function isNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { code?: number; type?: string };
+  return (
+    err.code === 404 ||
+    err.type === "document_not_found" ||
+    err.type === "row_not_found"
   );
 }
 
@@ -363,20 +375,37 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
         tablesRes.tables
       );
 
-      const [testColumns, questionColumns] = await Promise.all([
-        ensureColumns(
-          tablesDB,
-          databaseId,
-          testDetailsTableId,
-          TEST_DETAILS_COLUMNS
-        ),
-        ensureColumns(
-          tablesDB,
-          databaseId,
-          questionAttemptsTableId,
-          QUESTION_ATTEMPTS_COLUMNS
-        ),
-      ]);
+      const userStatsEnv =
+        process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_USER_STATS?.trim();
+      const matchedUserStats = tablesRes.tables.find(
+        (t) =>
+          (userStatsEnv && t.$id === userStatsEnv) ||
+          t.name.toLowerCase() === "user_stats"
+      );
+      const userStatsTableId = matchedUserStats?.$id ?? null;
+
+      const [testColumns, questionColumns, userStatsColumnsRes] =
+        await Promise.all([
+          ensureColumns(
+            tablesDB,
+            databaseId,
+            testDetailsTableId,
+            TEST_DETAILS_COLUMNS
+          ),
+          ensureColumns(
+            tablesDB,
+            databaseId,
+            questionAttemptsTableId,
+            QUESTION_ATTEMPTS_COLUMNS
+          ),
+          userStatsTableId
+            ? tablesDB.listColumns({
+                databaseId,
+                tableId: userStatsTableId,
+                queries: [Query.limit(100)],
+              })
+            : Promise.resolve(null),
+        ]);
 
       const userIdCol = testColumns.find(
         (c) => normalizeColKey(c.key) === "userid"
@@ -390,8 +419,11 @@ async function getAppwriteTestContext(): Promise<AppwriteContext> {
         databaseId,
         testDetailsTableId,
         questionAttemptsTableId,
+        userStatsTableId,
         testColumns,
         questionColumns,
+        userStatsColumns: (userStatsColumnsRes?.columns ??
+          []) as unknown as AppwriteColumnInfo[],
         testUserIdKey: userIdCol?.key || "userId",
         questionTestIdKey: questionTestIdCol?.key || "testId",
       };
@@ -510,6 +542,300 @@ export async function getTestAttemptsForUser(
     );
 }
 
+export type TestDetailsUserStats = {
+  userid: string;
+  question_attempted: number;
+  question_corrected: number;
+  test_attempted: number;
+  global_rank: number;
+  easy_attempted?: number;
+  easy_corrected?: number;
+  medium_attempted?: number;
+  medium_corrected?: number;
+  hard_attempted?: number;
+  hard_corrected?: number;
+};
+
+export function hasAppwriteServerConfig(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_APPWRITE_URL?.trim() &&
+      process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID?.trim() &&
+      process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID?.trim() &&
+      process.env.APPWRITE_API_KEY?.trim()
+  );
+}
+
+/**
+ * Aggregates user stats and global rank directly from the `Test_Details` table
+ * so `User_stats` no longer needs to be read or written.
+ */
+export async function getUserStatsFromTestDetails(
+  userId: string
+): Promise<TestDetailsUserStats> {
+  const ctx = await getAppwriteTestContext();
+
+  const byUser = new Map<
+    string,
+    { attempted: number; corrected: number; tests: number }
+  >();
+
+  let cursor: string | null = null;
+  const pageSize = 100;
+  const maxPages = 20;
+
+  for (let page = 0; page < maxPages; page++) {
+    const queries = [Query.limit(pageSize)];
+    if (cursor) {
+      queries.push(Query.cursorAfter(cursor));
+    }
+
+    const res = await ctx.tablesDB.listRows({
+      databaseId: ctx.databaseId,
+      tableId: ctx.testDetailsTableId,
+      queries,
+    });
+
+    for (const row of res.rows) {
+      const uid = String(
+        row[ctx.testUserIdKey] ?? row.userId ?? row.userid ?? ""
+      ).trim();
+      if (!uid) continue;
+
+      const attempted = Math.max(
+        0,
+        Number(
+          row.attemptedCount ??
+            row.attempted_count ??
+            row.totalQuestions ??
+            row.total_questions ??
+            0
+        )
+      );
+      const corrected = Math.max(
+        0,
+        Number(
+          row.correctCount ?? row.correct_count ?? row.correct_answers ?? 0
+        )
+      );
+
+      const prev = byUser.get(uid) ?? { attempted: 0, corrected: 0, tests: 0 };
+      prev.attempted += attempted;
+      prev.corrected += corrected;
+      prev.tests += 1;
+      byUser.set(uid, prev);
+    }
+
+    if (res.rows.length < pageSize) break;
+    cursor = res.rows[res.rows.length - 1].$id;
+  }
+
+  const current = byUser.get(userId);
+  if (!current || current.tests === 0) {
+    return {
+      userid: userId,
+      question_attempted: 0,
+      question_corrected: 0,
+      test_attempted: 0,
+      global_rank: 0,
+    };
+  }
+
+  const currentAcc =
+    current.attempted > 0 ? current.corrected / current.attempted : 0;
+  let betterUsers = 0;
+  for (const [uid, entry] of byUser.entries()) {
+    if (uid === userId || entry.tests === 0) continue;
+    const entryAcc =
+      entry.attempted > 0 ? entry.corrected / entry.attempted : 0;
+    if (
+      entry.corrected > current.corrected ||
+      (entry.corrected === current.corrected && entryAcc > currentAcc)
+    ) {
+      betterUsers++;
+    }
+  }
+
+  return {
+    userid: userId,
+    question_attempted: current.attempted,
+    question_corrected: current.corrected,
+    test_attempted: current.tests,
+    global_rank: betterUsers + 1,
+  };
+}
+
+/**
+ * O(1) read of a user's summary row in `User_stats`, plus a single indexed
+ * `greaterThan("question_corrected", ...)` count query for live `global_rank`.
+ */
+export async function getUserStatsFast(
+  userId: string
+): Promise<{ stats: TestDetailsUserStats; exists: boolean }> {
+  const ctx = await getAppwriteTestContext();
+  if (!ctx.userStatsTableId) {
+    const fallback = await getUserStatsFromTestDetails(userId);
+    return { stats: fallback, exists: fallback.test_attempted > 0 };
+  }
+
+  let row: Record<string, unknown> | null = null;
+  try {
+    row = (await ctx.tablesDB.getRow({
+      databaseId: ctx.databaseId,
+      tableId: ctx.userStatsTableId,
+      rowId: userId,
+    })) as unknown as Record<string, unknown>;
+  } catch (err) {
+    if (!isNotFoundError(err)) {
+      throw err;
+    }
+  }
+
+  if (!row) {
+    return {
+      stats: {
+        userid: userId,
+        question_attempted: 0,
+        question_corrected: 0,
+        test_attempted: 0,
+        global_rank: 0,
+        easy_attempted: 0,
+        easy_corrected: 0,
+        medium_attempted: 0,
+        medium_corrected: 0,
+        hard_attempted: 0,
+        hard_corrected: 0,
+      },
+      exists: false,
+    };
+  }
+
+  const questionAttempted = Number(row.question_attempted ?? 0);
+  const questionCorrected = Number(row.question_corrected ?? 0);
+  const testAttempted = Number(row.test_attempted ?? 0);
+
+  let globalRank = 0;
+  if (testAttempted > 0) {
+    const rankRes = await ctx.tablesDB.listRows({
+      databaseId: ctx.databaseId,
+      tableId: ctx.userStatsTableId,
+      queries: [
+        Query.greaterThan("question_corrected", questionCorrected),
+        Query.limit(1),
+      ],
+    });
+    globalRank = rankRes.total + 1;
+  }
+
+  return {
+    stats: {
+      userid: String(row.userid ?? userId),
+      question_attempted: questionAttempted,
+      question_corrected: questionCorrected,
+      test_attempted: testAttempted,
+      global_rank: globalRank,
+      easy_attempted: Number(row.easy_attempted ?? 0),
+      easy_corrected: Number(row.easy_corrected ?? 0),
+      medium_attempted: Number(row.medium_attempted ?? 0),
+      medium_corrected: Number(row.medium_corrected ?? 0),
+      hard_attempted: Number(row.hard_attempted ?? 0),
+      hard_corrected: Number(row.hard_corrected ?? 0),
+    },
+    exists: true,
+  };
+}
+
+/**
+ * Atomically increments the user's `User_stats` row (O(1): 1 getRow + 1 updateRow/createRow)
+ * right after a new test is saved to `Test_Details`.
+ */
+async function incrementUserStats(
+  ctx: AppwriteContext,
+  userId: string,
+  questions: TestAttemptQuestion[]
+): Promise<void> {
+  if (!ctx.userStatsTableId) return;
+
+  let attemptedDelta = 0;
+  let correctedDelta = 0;
+  let easyAttemptedDelta = 0;
+  let easyCorrectedDelta = 0;
+  let mediumAttemptedDelta = 0;
+  let mediumCorrectedDelta = 0;
+  let hardAttemptedDelta = 0;
+  let hardCorrectedDelta = 0;
+
+  for (const q of questions) {
+    const attempted = q.selectedAnswer !== null;
+    if (!attempted) continue;
+    attemptedDelta += 1;
+    if (q.isCorrect) correctedDelta += 1;
+
+    if (q.difficulty === "Easy") {
+      easyAttemptedDelta += 1;
+      if (q.isCorrect) easyCorrectedDelta += 1;
+    } else if (q.difficulty === "Hard") {
+      hardAttemptedDelta += 1;
+      if (q.isCorrect) hardCorrectedDelta += 1;
+    } else {
+      mediumAttemptedDelta += 1;
+      if (q.isCorrect) mediumCorrectedDelta += 1;
+    }
+  }
+
+  let existing: Record<string, unknown> | null = null;
+  try {
+    existing = (await ctx.tablesDB.getRow({
+      databaseId: ctx.databaseId,
+      tableId: ctx.userStatsTableId,
+      rowId: userId,
+    })) as unknown as Record<string, unknown>;
+  } catch (err) {
+    if (!isNotFoundError(err)) {
+      throw err;
+    }
+  }
+
+  const nextData = buildRowPayload(ctx.userStatsColumns, {
+    userid: userId,
+    question_attempted:
+      (existing ? Number(existing.question_attempted ?? 0) : 0) + attemptedDelta,
+    question_corrected:
+      (existing ? Number(existing.question_corrected ?? 0) : 0) + correctedDelta,
+    test_attempted: (existing ? Number(existing.test_attempted ?? 0) : 0) + 1,
+    global_rank: Math.max(1, existing ? Number(existing.global_rank ?? 1) : 1),
+    easy_attempted:
+      (existing ? Number(existing.easy_attempted ?? 0) : 0) + easyAttemptedDelta,
+    easy_corrected:
+      (existing ? Number(existing.easy_corrected ?? 0) : 0) + easyCorrectedDelta,
+    medium_attempted:
+      (existing ? Number(existing.medium_attempted ?? 0) : 0) +
+      mediumAttemptedDelta,
+    medium_corrected:
+      (existing ? Number(existing.medium_corrected ?? 0) : 0) +
+      mediumCorrectedDelta,
+    hard_attempted:
+      (existing ? Number(existing.hard_attempted ?? 0) : 0) + hardAttemptedDelta,
+    hard_corrected:
+      (existing ? Number(existing.hard_corrected ?? 0) : 0) + hardCorrectedDelta,
+  });
+
+  if (existing) {
+    await ctx.tablesDB.updateRow({
+      databaseId: ctx.databaseId,
+      tableId: ctx.userStatsTableId,
+      rowId: userId,
+      data: nextData,
+    });
+  } else {
+    await ctx.tablesDB.createRow({
+      databaseId: ctx.databaseId,
+      tableId: ctx.userStatsTableId,
+      rowId: userId,
+      data: nextData,
+    });
+  }
+}
+
 export async function saveTestAttemptForUser(
   userId: string,
   input: CreateTestAttemptInput
@@ -606,6 +932,12 @@ export async function saveTestAttemptForUser(
       })
     )
   );
+
+  try {
+    await incrementUserStats(ctx, userId, normalizedQuestions);
+  } catch (err) {
+    console.error("Failed to increment User_stats after Test_Details save:", err);
+  }
 
   return {
     id: testRow.$id,

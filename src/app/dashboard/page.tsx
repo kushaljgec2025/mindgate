@@ -79,10 +79,12 @@ export default function Dashboard() {
       try {
         await syncPendingLocalAttempts(user.id);
         const res = await fetch("/api/test-attempts", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = (await res.json()) as { attempts?: TestAttemptRecord[] };
-        const remoteList = Array.isArray(data.attempts) ? data.attempts : [];
-        setRecentTests(mergeRemoteAndLocalAttempts(remoteList, user.id));
+        if (res.ok) {
+          const data = (await res.json()) as { attempts?: TestAttemptRecord[] };
+          const remoteList = Array.isArray(data.attempts) ? data.attempts : [];
+          setRecentTests(mergeRemoteAndLocalAttempts(remoteList, user.id));
+        }
+        await fetchStats();
       } catch (error) {
         console.error("Error fetching past tests:", error);
       } finally {
@@ -107,7 +109,8 @@ export default function Dashboard() {
     );
   }
 
-  // Keep Dashboard stats consistent with the recorded Past Tests so there is no count conflict
+  // Prefer User_stats (preserves pre-Test_Details history and updates in O(1)),
+  // falling back to local/recorded Past Tests when User_stats has no entries yet.
   const recordedQuestionsAttempted = recentTests.reduce(
     (sum, t) => sum + t.attemptedCount,
     0
@@ -120,15 +123,23 @@ export default function Dashboard() {
     (sum, t) => sum + t.correctCount,
     0
   );
-  const displayQuestionsAttempted = !loadingTests
+  const hasStoredStats =
+    stats.testattempted > 0 || stats.questionsAttempted > 0;
+  const displayQuestionsAttempted = hasStoredStats
+    ? stats.questionsAttempted
+    : !loadingTests
     ? recordedQuestionsAttempted
     : stats.questionsAttempted;
-  const displayAccuracy = !loadingTests
+  const displayAccuracy = hasStoredStats
+    ? stats.accuracy
+    : !loadingTests
     ? recordedTotalQuestions > 0
       ? Math.round((recordedCorrect / recordedTotalQuestions) * 100)
       : 0
     : stats.accuracy;
-  const displayTestAttempted = !loadingTests
+  const displayTestAttempted = hasStoredStats
+    ? stats.testattempted
+    : !loadingTests
     ? recentTests.length
     : stats.testattempted;
 
@@ -231,7 +242,9 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-purple-100">Global Rank</p>
-                    <p className="text-2xl font-bold">#{stats?.rank}</p>
+                    <p className="text-2xl font-bold">
+                      {stats?.rank ? `#${stats.rank}` : "N/A"}
+                    </p>
                   </div>
                   <Trophy className="h-8 w-8 text-purple-200" />
                 </div>
