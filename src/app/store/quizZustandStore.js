@@ -73,6 +73,23 @@ const useZustandStore = create(
         pausedTest: state.pausedTest,
         completedTests: state.completedTests,
       }),
+      // Migrate older v0 persisted snapshots cleanly to v1 without errors
+      migrate: (persistedState, _version) => {
+        const state =
+          persistedState && typeof persistedState === "object"
+            ? persistedState
+            : {};
+        return {
+          QuizQuestions: Array.isArray(state.QuizQuestions)
+            ? state.QuizQuestions
+            : [],
+          quizConfig: state.quizConfig ?? null,
+          pausedTest: state.pausedTest ?? null,
+          completedTests: Array.isArray(state.completedTests)
+            ? state.completedTests
+            : [],
+        };
+      },
       // Safely merge older persisted snapshots so missing fields get clean defaults
       merge: (persistedState, currentState) => ({
         ...currentState,
