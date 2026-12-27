@@ -1,35 +1,86 @@
 import { NextResponse } from "next/server";
+import { auth } from "@clerk/nextjs/server";
 import { generateAIQuestions } from "../../utils/AIModel";
+import {
+  attachQuestionIds,
+  createQuizSessionToken,
+} from "@/lib/quiz-sessions";
+
+const ALLOWED_DIFFICULTIES = new Set(["Easy", "Medium", "Hard"]);
 
 export async function POST(req: Request) {
+  const { userId } = await auth();
+  if (!userId) {
+    return NextResponse.json(
+      { error: "Authentication required to generate questions." },
+      { status: 401 }
+    );
+  }
+
   try {
     const body = await req.json();
     const stream = typeof body?.stream === "string" ? body.stream.trim() : "";
     const topics = Array.isArray(body?.topics)
-      ? body.topics.filter((t: unknown): t is string => typeof t === "string")
+      ? body.topics
+          .filter(
+            (t: unknown): t is string =>
+              typeof t === "string" && t.trim().length > 0
+          )
+          .map((t: string) => t.trim())
       : [];
     const difficulty =
-      typeof body?.difficulty === "string" ? body.difficulty : "Medium";
-    const questionCount = Math.min(
-      Math.max(Math.trunc(Number(body?.questionCount ?? 10)), 1),
-      25,
-    );
+      typeof body?.difficulty === "string" &&
+      ALLOWED_DIFFICULTIES.has(body.difficulty)
+        ? body.difficulty
+        : "Medium";
+    const rawCount = Number(body?.questionCount ?? 10);
+    const questionCount = Number.isFinite(rawCount)
+      ? Math.min(Math.max(Math.trunc(rawCount), 1), 25)
+      : 10;
 
     if (!stream) {
       return NextResponse.json(
         { error: "Please select an engineering stream." },
-        { status: 400 },
+        { status: 400 }
       );
     }
 
-    const data = await generateAIQuestions({
+    const rawQuestions = await generateAIQuestions({
       stream,
       topics,
       difficulty,
       questionCount,
     });
 
-    return NextResponse.json(data);
+    if (!Array.isArray(rawQuestions) || rawQuestions.length === 0) {
+      return NextResponse.json(
+        { error: "AI returned an invalid question list." },
+        { status: 502 }
+      );
+    }
+
+    const { questions, verifiableQuestions } = attachQuestionIds(rawQuestions);
+    if (questions.length === 0) {
+      return NextResponse.json(
+        { error: "Generated questions failed validation." },
+        { status: 502 }
+      );
+    }
+
+    const { sessionId, sessionToken, expiresAt } = createQuizSessionToken(
+      userId,
+      verifiableQuestions
+    );
+
+    return NextResponse.json(
+      {
+        sessionId,
+        sessionToken,
+        expiresAt,
+        questions,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to generate questions";

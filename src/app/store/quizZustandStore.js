@@ -13,8 +13,16 @@ const useZustandStore = create(
     (set) => ({
       // Quiz questions & diagram cache
       QuizQuestions: [],
+      sessionId: null,
+      sessionToken: null,
       setQuizQuestions: (data) =>
         set({ QuizQuestions: Array.isArray(data) ? data : [] }),
+      setQuizSession: ({ questions, sessionId, sessionToken }) =>
+        set({
+          QuizQuestions: Array.isArray(questions) ? questions : [],
+          sessionId: sessionId ?? null,
+          sessionToken: sessionToken ?? null,
+        }),
       updateQuestionDiagram: (index, diagramSvg) =>
         set((state) => ({
           QuizQuestions: state.QuizQuestions.map((q, i) =>
@@ -22,7 +30,7 @@ const useZustandStore = create(
           ),
         })),
 
-      // Quiz metadata (from Past Tests / other author)
+      // Quiz metadata (from Past Tests / Practice)
       quizConfig: null,
       setQuizConfig: (config) => set({ quizConfig: config ?? null }),
 
@@ -49,6 +57,8 @@ const useZustandStore = create(
       clearStore: () =>
         set({
           QuizQuestions: [],
+          sessionId: null,
+          sessionToken: null,
           quizConfig: null,
           pausedTest: null,
           resumeRequested: false,
@@ -69,12 +79,14 @@ const useZustandStore = create(
       // Persist only quiz data & drafts (avoid storing Clerk user object or transient flags)
       partialize: (state) => ({
         QuizQuestions: state.QuizQuestions,
+        sessionId: state.sessionId,
+        sessionToken: state.sessionToken,
         quizConfig: state.quizConfig,
         pausedTest: state.pausedTest,
         completedTests: state.completedTests,
       }),
       // Migrate older v0 persisted snapshots cleanly to v1 without errors
-      migrate: (persistedState, _version) => {
+      migrate: (persistedState) => {
         const state =
           persistedState && typeof persistedState === "object"
             ? persistedState
@@ -83,6 +95,8 @@ const useZustandStore = create(
           QuizQuestions: Array.isArray(state.QuizQuestions)
             ? state.QuizQuestions
             : [],
+          sessionId: state.sessionId ?? null,
+          sessionToken: state.sessionToken ?? null,
           quizConfig: state.quizConfig ?? null,
           pausedTest: state.pausedTest ?? null,
           completedTests: Array.isArray(state.completedTests)
@@ -99,6 +113,9 @@ const useZustandStore = create(
         QuizQuestions: Array.isArray(persistedState?.QuizQuestions)
           ? persistedState.QuizQuestions
           : currentState.QuizQuestions,
+        sessionId: persistedState?.sessionId ?? currentState.sessionId ?? null,
+        sessionToken:
+          persistedState?.sessionToken ?? currentState.sessionToken ?? null,
         completedTests: Array.isArray(persistedState?.completedTests)
           ? persistedState.completedTests
           : currentState.completedTests,
