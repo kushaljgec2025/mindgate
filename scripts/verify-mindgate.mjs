@@ -176,7 +176,7 @@ runTest("all 7 streams in staticData.tsx have a question bank", () => {
   for (const stream of streams) {
     assert.ok(
       Array.isArray(branchQuestionBanks[stream]) &&
-        branchQuestionBanks[stream].length > 0,
+      branchQuestionBanks[stream].length > 0,
       `Missing or empty bank for stream: ${stream}`
     );
   }
@@ -371,7 +371,7 @@ runTest("mixed quiz: correct, incorrect, skipped, and unvisited", () => {
   assert.equal(m.correctCount + m.incorrectCount, m.attemptedCount);
   assert.ok(
     Math.abs(m.correctLen + m.incorrectLen + m.notAttemptedLen - m.circumference) <
-      1e-9
+    1e-9
   );
 });
 
@@ -690,14 +690,15 @@ runTest("QuizPageInner.tsx wires Pause, Blur Overlay, Skip, Explain, History & D
   }
 });
 
-runTest("dashboard/page.tsx wires Resume Paused Test banner and keeps original Recent Activity", () => {
+runTest("dashboard/page.tsx wires Resume Paused Test banner and Past Tests & Solutions", () => {
   const src = fs.readFileSync(
     path.join(ROOT, "src/app/dashboard/page.tsx"),
     "utf8"
   );
   assert.ok(src.includes("Resume Paused Test"), "Missing Resume Paused Test banner");
   assert.ok(src.includes("/api/paused-test"), "Missing cross-device paused-test fetch");
-  assert.ok(src.includes("recentActivities?.map"), "Expected original Recent Activity section");
+  assert.ok(src.includes("Past Tests & Solutions"), "Expected Past Tests & Solutions section");
+  assert.ok(src.includes("/api/test-attempts"), "Expected /api/test-attempts integration");
   assert.ok(src.includes("gate2027.iitm.ac.in/mock_test_links"), "Missing GATE 2027 mock test link");
 });
 

@@ -1,12 +1,20 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
+// SSR-safe localStorage wrapper so Zustand persist never errors on the server
+const noopStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+};
+
 const useZustandStore = create(
   persist(
     (set) => ({
-      // Quiz-related state
+      // Quiz questions & diagram cache
       QuizQuestions: [],
-      setQuizQuestions: (data) => set({ QuizQuestions: data }),
+      setQuizQuestions: (data) =>
+        set({ QuizQuestions: Array.isArray(data) ? data : [] }),
       updateQuestionDiagram: (index, diagramSvg) =>
         set((state) => ({
           QuizQuestions: state.QuizQuestions.map((q, i) =>
@@ -14,14 +22,18 @@ const useZustandStore = create(
           ),
         })),
 
+      // Quiz metadata (from Past Tests / other author)
+      quizConfig: null,
+      setQuizConfig: (config) => set({ quizConfig: config ?? null }),
+
       // Paused test snapshot (for "Save & Resume Later" across tab closes)
       pausedTest: null,
-      setPausedTest: (draft) => set({ pausedTest: draft }),
+      setPausedTest: (draft) => set({ pausedTest: draft ?? null }),
       resumeRequested: false,
       setResumeRequested: (flag) => set({ resumeRequested: Boolean(flag) }),
       clearPausedTest: () => set({ pausedTest: null, resumeRequested: false }),
 
-      // Completed quiz history (powers "Recent Activity" on /dashboard)
+      // Completed quiz history (capped at latest 20)
       completedTests: [],
       addCompletedTest: (entry) =>
         set((state) => ({
@@ -29,14 +41,15 @@ const useZustandStore = create(
         })),
       clearCompletedTests: () => set({ completedTests: [] }),
 
-      // User-related state (not persisted to localStorage)
+      // User-related state (kept in memory only — never persisted to localStorage)
       userDetails: null,
       setUserDetails: (data) => set({ userDetails: data }),
 
-      // Optional: Clear store
+      // Clear all quiz and user state
       clearStore: () =>
         set({
           QuizQuestions: [],
+          quizConfig: null,
           pausedTest: null,
           resumeRequested: false,
           completedTests: [],
@@ -45,12 +58,34 @@ const useZustandStore = create(
     }),
     {
       name: "mindgate-quiz-store",
-      storage: createJSONStorage(() => localStorage),
-      // Persist only quiz questions, paused draft, and recent history (avoid storing Clerk user object)
+      version: 1,
+      storage: createJSONStorage(() =>
+        typeof window !== "undefined" && window.localStorage
+          ? window.localStorage
+          : typeof globalThis !== "undefined" && globalThis.localStorage
+          ? globalThis.localStorage
+          : noopStorage
+      ),
+      // Persist only quiz data & drafts (avoid storing Clerk user object or transient flags)
       partialize: (state) => ({
         QuizQuestions: state.QuizQuestions,
+        quizConfig: state.quizConfig,
         pausedTest: state.pausedTest,
         completedTests: state.completedTests,
+      }),
+      // Safely merge older persisted snapshots so missing fields get clean defaults
+      merge: (persistedState, currentState) => ({
+        ...currentState,
+        ...(persistedState && typeof persistedState === "object"
+          ? persistedState
+          : {}),
+        QuizQuestions: Array.isArray(persistedState?.QuizQuestions)
+          ? persistedState.QuizQuestions
+          : currentState.QuizQuestions,
+        completedTests: Array.isArray(persistedState?.completedTests)
+          ? persistedState.completedTests
+          : currentState.completedTests,
+        resumeRequested: false,
       }),
     }
   )

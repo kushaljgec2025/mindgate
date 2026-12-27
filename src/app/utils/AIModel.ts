@@ -94,6 +94,7 @@ export const generateAIQuestions = async (config: {
   difficulty: string;
   questionCount: number;
 }) => {
+<<<<<<< HEAD
   const ai = getAIClient();
   const count = Math.min(Math.max(Math.trunc(config.questionCount || 5), 1), 25);
   const topicList =
@@ -106,16 +107,30 @@ export const generateAIQuestions = async (config: {
       model: MODEL_NAME,
       contents: `
 You are an expert in generating GATE exam preparation content.
+=======
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+  });
+  console.log("KEY:", process.env.GEMINI_API_KEY);
+  const response = await ai.models.generateContent({
+    model: "gemini-3.5-flash-lite",
+    contents: `
+You are an expert in generating GATE exam preparation content. 
 
-Generate EXACTLY ${count} high-quality multiple-choice questions inspired by **previous year GATE questions**.
+Generate ${
+      config.questionCount
+    } high - quality multiple - choice questions based on ** previous year GATE questions **. 
+>>>>>>> 27a2b6a4f14377f226e0a2ff52a2d99a4365a561
 
-Parameters:
-- **Stream:** ${config.stream}
-- **Topics:** ${topicList}
-- **Difficulty Level:** ${config.difficulty}
+Generate EXACTLY ${ count } high - quality multiple - choice questions inspired by ** previous year GATE questions **.
+
+      Parameters:
+- ** Stream:** ${ config.stream }
+    - ** Topics:** ${ topicList }
+    - ** Difficulty Level:** ${ config.difficulty }
 
 Format rules:
-1. Each question must have exactly 4 distinct options.
+      1. Each question must have exactly 4 distinct options.
 2. \`correct\` is the 0-based index (0, 1, 2, or 3).
 3. \`explanation\` must be clear, concise, and mathematically accurate.
 4. **LaTeX Math Formatting (IMPORTANT):**
@@ -131,140 +146,140 @@ Format rules:
 Return strictly a valid JSON array with no extra commentary.
 `,
       config: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              id: { type: Type.INTEGER },
-              question: { type: Type.STRING },
-              requiresDiagram: { type: Type.BOOLEAN },
-              options: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              correct: { type: Type.INTEGER },
-              explanation: { type: Type.STRING },
-              topic: { type: Type.STRING },
-              difficulty: {
-                type: Type.STRING,
-                enum: ["Easy", "Medium", "Hard"],
-              },
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            id: { type: Type.INTEGER },
+            question: { type: Type.STRING },
+            requiresDiagram: { type: Type.BOOLEAN },
+            options: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
             },
-            required: [
-              "id",
-              "question",
-              "requiresDiagram",
-              "options",
-              "correct",
-              "explanation",
-              "topic",
-              "difficulty",
-            ],
-            propertyOrdering: [
-              "id",
-              "question",
-              "requiresDiagram",
-              "options",
-              "correct",
-              "explanation",
-              "topic",
-              "difficulty",
-            ],
+            correct: { type: Type.INTEGER },
+            explanation: { type: Type.STRING },
+            topic: { type: Type.STRING },
+            difficulty: {
+              type: Type.STRING,
+              enum: ["Easy", "Medium", "Hard"],
+            },
           },
+          required: [
+            "id",
+            "question",
+            "requiresDiagram",
+            "options",
+            "correct",
+            "explanation",
+            "topic",
+            "difficulty",
+          ],
+          propertyOrdering: [
+            "id",
+            "question",
+            "requiresDiagram",
+            "options",
+            "correct",
+            "explanation",
+            "topic",
+            "difficulty",
+          ],
         },
       },
+    },
     });
 
-    if (!response.text) {
-      throw new Error("Empty response from Gemini");
-    }
-
-    const parsed = safeParseJson<RawGeneratedQuestion[]>(
-      response.text,
-      "array",
-    );
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      throw new Error("Gemini returned an empty questions array");
-    }
-    return parsed;
-  }, 3, 700);
-
-  // Normalize & validate every question before attaching diagrams
-  const cleanedQuestions = rawQuestions
-    .map((q, index) => {
-      const options = Array.isArray(q.options)
-        ? q.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 4)
-        : [];
-      const questionText =
-        typeof q.question === "string" ? q.question.trim() : "";
-
-      if (!questionText || options.length < 4) return null;
-
-      const rawCorrect = Number(q.correct);
-      const correct =
-        Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
-          ? rawCorrect
-          : 0;
-
-      const requiresDiagram = Boolean(q.requiresDiagram);
-
-      return {
-        id: Number.isInteger(q.id) ? Number(q.id) : index + 1,
-        question: questionText,
-        requiresDiagram,
-        diagramSvg: null as string | null,
-        allowDiagramGen: false,
-        options,
-        correct,
-        explanation:
-          typeof q.explanation === "string" && q.explanation.trim()
-            ? q.explanation.trim()
-            : "Review the core concept and formula for this topic.",
-        topic:
-          typeof q.topic === "string" && q.topic.trim()
-            ? q.topic.trim()
-            : config.topics[0] || config.stream,
-        difficulty: normalizeDifficulty(q.difficulty),
-        stream: config.stream,
-      };
-    })
-    .filter((q): q is NonNullable<typeof q> => q !== null);
-
-  if (cleanedQuestions.length === 0) {
-    throw new Error("No valid questions could be parsed from Gemini response");
+  if (!response.text) {
+    throw new Error("Empty response from Gemini");
   }
 
-  // Phase 2: Generate inline SVG diagrams ONLY for image-based questions
-  // Process in small sequential batches of 2 to avoid Gemini 429 rate limits
-  const diagramTargets = cleanedQuestions.filter((q) => q.requiresDiagram);
-  for (let i = 0; i < diagramTargets.length; i += 2) {
-    const batch = diagramTargets.slice(i, i + 2);
-    await Promise.all(
-      batch.map(async (q) => {
-        try {
-          const result = await generateQuestionDiagram({
-            question: q.question,
-            options: q.options,
-            topic: q.topic,
-          });
-          q.diagramSvg = result.diagramSvg;
-          q.allowDiagramGen = false;
-        } catch (err) {
-          console.warn(
-            `Diagram generation skipped for question ${q.id}:`,
-            err instanceof Error ? err.message : err,
-          );
-          q.diagramSvg = null;
-          // Allow user to retry generating the diagram for this image-based question
-          q.allowDiagramGen = true;
-        }
-      }),
-    );
+  const parsed = safeParseJson<RawGeneratedQuestion[]>(
+    response.text,
+    "array",
+  );
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error("Gemini returned an empty questions array");
   }
+  return parsed;
+}, 3, 700);
 
-  return cleanedQuestions;
+// Normalize & validate every question before attaching diagrams
+const cleanedQuestions = rawQuestions
+  .map((q, index) => {
+    const options = Array.isArray(q.options)
+      ? q.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 4)
+      : [];
+    const questionText =
+      typeof q.question === "string" ? q.question.trim() : "";
+
+    if (!questionText || options.length < 4) return null;
+
+    const rawCorrect = Number(q.correct);
+    const correct =
+      Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
+        ? rawCorrect
+        : 0;
+
+    const requiresDiagram = Boolean(q.requiresDiagram);
+
+    return {
+      id: Number.isInteger(q.id) ? Number(q.id) : index + 1,
+      question: questionText,
+      requiresDiagram,
+      diagramSvg: null as string | null,
+      allowDiagramGen: false,
+      options,
+      correct,
+      explanation:
+        typeof q.explanation === "string" && q.explanation.trim()
+          ? q.explanation.trim()
+          : "Review the core concept and formula for this topic.",
+      topic:
+        typeof q.topic === "string" && q.topic.trim()
+          ? q.topic.trim()
+          : config.topics[0] || config.stream,
+      difficulty: normalizeDifficulty(q.difficulty),
+      stream: config.stream,
+    };
+  })
+  .filter((q): q is NonNullable<typeof q> => q !== null);
+
+if (cleanedQuestions.length === 0) {
+  throw new Error("No valid questions could be parsed from Gemini response");
+}
+
+// Phase 2: Generate inline SVG diagrams ONLY for image-based questions
+// Process in small sequential batches of 2 to avoid Gemini 429 rate limits
+const diagramTargets = cleanedQuestions.filter((q) => q.requiresDiagram);
+for (let i = 0; i < diagramTargets.length; i += 2) {
+  const batch = diagramTargets.slice(i, i + 2);
+  await Promise.all(
+    batch.map(async (q) => {
+      try {
+        const result = await generateQuestionDiagram({
+          question: q.question,
+          options: q.options,
+          topic: q.topic,
+        });
+        q.diagramSvg = result.diagramSvg;
+        q.allowDiagramGen = false;
+      } catch (err) {
+        console.warn(
+          `Diagram generation skipped for question ${q.id}:`,
+          err instanceof Error ? err.message : err,
+        );
+        q.diagramSvg = null;
+        // Allow user to retry generating the diagram for this image-based question
+        q.allowDiagramGen = true;
+      }
+    }),
+  );
+}
+
+return cleanedQuestions;
 };
 
 export const generateQuestionDiagram = async (input: {

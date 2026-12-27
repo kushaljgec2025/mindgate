@@ -28,26 +28,11 @@ import Header from "../_components/Header/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUser } from "@clerk/nextjs";
 import useZustandStore from "../store/quizZustandStore";
-const recentActivities = [
-  {
-    title: "Data Structures - Trees",
-    description: "Completed 15 questions • 87% accuracy",
-    badge: "Computer Science",
-    badgeGradient: "from-blue-400 to-blue-600",
-  },
-  {
-    title: "Digital Logic Design",
-    description: "Completed 20 questions • 92% accuracy",
-    badge: "Electronics",
-    badgeGradient: "from-pink-400 to-pink-600",
-  },
-  {
-    title: "GATE 2023 - Set 1",
-    description: "Previous year paper • 78% score",
-    badge: "Previous Year",
-    badgeGradient: "from-orange-500 to-red-600",
-  },
-];
+import type { TestAttemptRecord } from "@/lib/test-attempts";
+import {
+  mergeRemoteAndLocalAttempts,
+  syncPendingLocalAttempts,
+} from "@/lib/local-test-attempts";
 
 export default function Dashboard() {
   const { user, isLoaded } = useUser();
@@ -69,6 +54,8 @@ export default function Dashboard() {
     rank: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [recentTests, setRecentTests] = useState<TestAttemptRecord[]>([]);
+  const [loadingTests, setLoadingTests] = useState(true);
 
   const formatRemainingTime = (seconds: number) => {
     const safe = Math.max(0, Math.trunc(Number(seconds || 0)));
@@ -125,7 +112,25 @@ export default function Dashboard() {
       }
     };
 
-    fetchStats();
+    const fetchRecentTests = async () => {
+      const cached = mergeRemoteAndLocalAttempts([], user.id);
+      if (cached.length > 0) {
+        setRecentTests(cached);
+      }
+
+      try {
+        await syncPendingLocalAttempts(user.id);
+        const res = await fetch("/api/test-attempts", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as { attempts?: TestAttemptRecord[] };
+        const remoteList = Array.isArray(data.attempts) ? data.attempts : [];
+        setRecentTests(mergeRemoteAndLocalAttempts(remoteList, user.id));
+      } catch (error) {
+        console.error("Error fetching past tests:", error);
+      } finally {
+        setLoadingTests(false);
+      }
+    };
 
     // Check cross-device paused draft in Appwrite (if Test_Details is configured)
     const fetchRemotePausedTest = async () => {
@@ -145,6 +150,8 @@ export default function Dashboard() {
       }
     };
 
+    fetchStats();
+    fetchRecentTests();
     fetchRemotePausedTest();
   }, [user, setPausedTest, setUserDetails]);
 
@@ -160,6 +167,31 @@ export default function Dashboard() {
       </div>
     );
   }
+
+  // Keep Dashboard stats consistent with the recorded Past Tests so there is no count conflict
+  const recordedQuestionsAttempted = recentTests.reduce(
+    (sum, t) => sum + t.attemptedCount,
+    0
+  );
+  const recordedTotalQuestions = recentTests.reduce(
+    (sum, t) => sum + t.totalQuestions,
+    0
+  );
+  const recordedCorrect = recentTests.reduce(
+    (sum, t) => sum + t.correctCount,
+    0
+  );
+  const displayQuestionsAttempted = !loadingTests
+    ? recordedQuestionsAttempted
+    : stats.questionsAttempted;
+  const displayAccuracy = !loadingTests
+    ? recordedTotalQuestions > 0
+      ? Math.round((recordedCorrect / recordedTotalQuestions) * 100)
+      : 0
+    : stats.accuracy;
+  const displayTestAttempted = !loadingTests
+    ? recentTests.length
+    : stats.testattempted;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-800 p-4">
@@ -241,7 +273,7 @@ export default function Dashboard() {
                   <div>
                     <p className="text-blue-100">Questions Attempted</p>
                     <p className="text-2xl font-bold">
-                      {stats.questionsAttempted}
+                      {displayQuestionsAttempted}
                     </p>
                   </div>
                   <Target className="h-8 w-8 text-blue-200" />
@@ -264,7 +296,7 @@ export default function Dashboard() {
                   <div>
                     <p className="text-green-100">Accuracy</p>
                     <p className="text-2xl font-bold">
-                      {stats?.accuracy ? `${stats?.accuracy}%` : "N/A"}
+                      {displayAccuracy ? `${displayAccuracy}%` : "N/A"}
                     </p>
                   </div>
                   <Trophy className="h-8 w-8 text-green-200" />
@@ -287,7 +319,7 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-orange-100">Test Attempted</p>
-                    <p className="text-2xl font-bold">{stats?.testattempted}</p>
+                    <p className="text-2xl font-bold">{displayTestAttempted}</p>
                   </div>
                   <Zap className="h-8 w-8 text-orange-200" />
                 </div>
@@ -400,35 +432,61 @@ export default function Dashboard() {
           </Card>
         </div>
 
-        {/* Recent Activity */}
+        {/* Recent Past Tests */}
         <Card className="bg-gradient-to-br from-gray-800 to-gray-900 border-gray-700 shadow-xl">
-          <CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between gap-4">
             <CardTitle className="flex items-center gap-2 text-white">
-              <Clock className="h-5 w-5" />
-              Recent Activity
+              <Clock className="h-5 w-5 text-amber-400" />
+              Past Tests & Solutions
             </CardTitle>
+            <Link href="/past-tests">
+              <Button
+                variant="outline"
+                size="sm"
+                className="bg-gray-800 border-amber-500/40 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
+              >
+                View All Past Tests
+              </Button>
+            </Link>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              {recentActivities?.map((activity, index) => (
-                <div
-                  key={index}
-                  className="flex items-center justify-between p-3 bg-gradient-to-r from-gray-700 to-gray-600 rounded-lg border border-gray-600"
-                >
-                  <div>
-                    <p className="font-medium text-white">{activity?.title}</p>
-                    <p className="text-sm text-gray-300">
-                      {activity?.description}
-                    </p>
-                  </div>
-                  <Badge
-                    className={`bg-gradient-to-r ${activity?.badgeGradient} text-white border-0`}
+            {loadingTests ? (
+              <div className="space-y-3">
+                <Skeleton className="h-16 w-full bg-gray-700" />
+                <Skeleton className="h-16 w-full bg-gray-700" />
+              </div>
+            ) : recentTests.length === 0 ? (
+              <div className="text-center py-6 space-y-2">
+                <p className="text-sm text-gray-400">
+                  You haven&apos;t completed any tests yet. Take a practice test
+                  to see your solved problems and solutions here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {recentTests.slice(0, 5).map((attempt) => (
+                  <Link
+                    key={attempt.id}
+                    href="/past-tests"
+                    className="flex flex-wrap items-center justify-between gap-3 p-3 bg-gradient-to-r from-gray-700 to-gray-600 rounded-lg border border-gray-600 hover:border-amber-500/50 transition-colors"
                   >
-                    {activity?.badge}
-                  </Badge>
-                </div>
-              ))}
-            </div>
+                    <div>
+                      <p className="font-medium text-white">
+                        {attempt.topics.join(", ") || "Practice Session"}
+                      </p>
+                      <p className="text-sm text-gray-300">
+                        Solved {attempt.correctCount}/{attempt.totalQuestions}{" "}
+                        questions • {attempt.accuracy}% accuracy •{" "}
+                        {new Date(attempt.createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <Badge className="bg-gradient-to-r from-amber-400 to-amber-600 text-white border-0">
+                      {attempt.stream}
+                    </Badge>
+                  </Link>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

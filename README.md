@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+<div align="center">
 
-## Getting Started
+# 🧠 MindGATE
 
-First, run the development server:
+### ✨ *Master GATE with AI Precision*
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+**Your smart, AI-powered study companion built to help you crack GATE with confidence.**  
+Practice unlimited tailored questions, train under real exam pressure, and turn your weak topics into your strongest scores.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+![MindGATE Landing Page](./public/landing.png)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+</div>
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+---
 
-## Learn More
+## 🎯 Why MindGATE?
 
-To learn more about Next.js, take a look at the following resources:
+Preparing for GATE doesn't have to mean getting stuck on outdated question banks or guessing what to revise next. **MindGATE** adapts to *your* preparation—giving you targeted practice, instant clarity on every mistake, and clear progress tracking in one focused space.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 🚀 How MindGATE Helps You Succeed
 
-## Deploy on Vercel
+- 🤖 **Unlimited AI-Generated Practice**  
+  Never run out of fresh questions. Generate GATE-style multiple-choice tests anytime, tailored to the exact topics you want to sharpen.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- 🎯 **Practice Your Way**  
+  Choose your engineering stream, pick specific subjects or topics, set your preferred difficulty (**Easy**, **Medium**, or **Hard**), and decide how many questions you want to tackle.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- ⏱️ **Real Exam-Like Timed Sessions**  
+  Build speed and accuracy together with a live countdown timer (2 minutes per question) so you stay calm and sharp on exam day.
+
+- 💡 **Instant Answers & Clear Explanations**  
+  Learn immediately after every question—understand *why* an answer is right with clear, concise explanations instead of hunting through textbooks.
+
+- 📊 **Track Your Progress & Accuracy**  
+  Monitor your questions attempted, overall accuracy, tests completed, and global rank on your personal dashboard to see how far you've come.
+
+- 📚 **Previous Year Papers** *(Coming Soon)*  
+  Solve authentic past GATE questions organized by year and engineering stream—all in one place.
+
+---
+
+## 🎓 Engineering Streams Covered
+
+Whether you're aiming for IITs, NITs, or PSU roles, MindGATE supports focused practice across **7 major GATE streams**:
+
+- 💻 **Computer Science**
+- 📡 **Electronics & Communication**
+- ⚡ **Electrical Engineering**
+- ⚙️ **Mechanical Engineering**
+- 🏗️ **Civil Engineering**
+- 🧪 **Chemical Engineering**
+- 🎛️ **Instrumentation Engineering**
+
+---
+
+## 🌟 Built for Every Stage of Your Prep
+
+1. **Pick Your Focus** — Select your stream, topics, difficulty, and quiz length.
+2. **Test Under Time** — Stay sharp with a live exam-style timer and progress bar.
+3. **Review & Improve** — Read instant explanations and check your topic-by-topic breakdown after every session.
+4. **Stay Motivated** — Watch your accuracy and rank climb as you practice consistently.
+
+---
+
+<div align="center">
+
+**Ready to level up your GATE preparation?**  
+🚀 *Start practicing smarter with **MindGATE** today!*
+
+</div>

@@ -11,6 +11,7 @@ import {
   Bookmark,
   CheckCircle,
   Clock,
+  History,
   LayoutGrid,
   Lightbulb,
   Loader2,
@@ -27,11 +28,18 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
+import { useUser } from "@clerk/nextjs";
 import { toast } from "sonner";
 import Stopwatch from "../_components/Stopwatch";
 import type { Question } from "@/lib/question-types";
 import { sanitizeSvg } from "@/lib/sanitize-svg";
 import MathText from "@/components/MathText";
+import {
+  buildLocalTestAttemptRecord,
+  markLocalTestAttemptSynced,
+  saveLocalTestAttempt,
+} from "@/lib/local-test-attempts";
+import type { TestAttemptRecord } from "@/lib/test-attempts";
 
 type UserStats = {
   userid: string;
@@ -42,6 +50,7 @@ type UserStats = {
 };
 export default function QuizPageInner() {
   const router = useRouter();
+  const { user } = useUser();
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string>("");
   const [answers, setAnswers] = useState<Record<number, number>>({});
@@ -71,6 +80,9 @@ export default function QuizPageInner() {
   const [resultZoomQuestion, setResultZoomQuestion] = useState<Question | null>(
     null
   );
+  const [attemptSaveState, setAttemptSaveState] = useState<
+    "idle" | "saving" | "saved" | "error"
+  >("idle");
   const statsSubmittedRef = useRef(false);
 
   const toggleExplanation = (index: number) => {
@@ -95,6 +107,7 @@ export default function QuizPageInner() {
   );
   const clearPausedTest = useZustandStore((state) => state.clearPausedTest);
   const addCompletedTest = useZustandStore((state) => state.addCompletedTest);
+  const quizConfig = useZustandStore((state) => state.quizConfig);
   const userDetails = useZustandStore((state) => state.userDetails);
 
   // Restore saved snapshot when resuming a paused test (or initialize fresh timer)
@@ -313,6 +326,65 @@ export default function QuizPageInner() {
     }
   };
 
+  const saveTestAttempt = async (
+    latestAnswers: Record<number, number>,
+    activeUserId: string
+  ) => {
+    setAttemptSaveState("saving");
+    const payload = {
+      stream:
+        quizConfig?.stream ||
+        quizQuestions.find((q) => q.stream)?.stream ||
+        "General",
+      difficulty: quizConfig?.difficulty || "Mixed",
+      topics:
+        Array.isArray(quizConfig?.topics) && quizConfig.topics.length > 0
+          ? quizConfig.topics
+          : Array.from(new Set(quizQuestions.map((q) => q.topic))),
+      questions: quizQuestions.map((q, idx) => {
+        const selected =
+          typeof latestAnswers[idx] === "number" ? latestAnswers[idx] : null;
+        return {
+          question: q.question,
+          options: q.options,
+          correct: q.correct,
+          selectedAnswer: selected,
+          isCorrect: selected !== null && selected === q.correct,
+          explanation: q.explanation,
+          topic: q.topic,
+          difficulty: q.difficulty,
+        };
+      }),
+    };
+
+    const localRecord = buildLocalTestAttemptRecord(activeUserId, payload);
+    if (activeUserId) {
+      saveLocalTestAttempt(activeUserId, localRecord, false);
+    }
+
+    try {
+      const res = await fetch("/api/test-attempts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        throw new Error(`Failed to save test attempt (${res.status})`);
+      }
+
+      const data = (await res.json()) as { attempt?: TestAttemptRecord };
+      if (activeUserId && data.attempt) {
+        markLocalTestAttemptSynced(activeUserId, localRecord.id, data.attempt);
+      }
+
+      setAttemptSaveState("saved");
+    } catch (error) {
+      console.error("Error saving test attempt:", error);
+      setAttemptSaveState("error");
+    }
+  };
+
   const finishQuiz = (latestAnswers: Record<number, number> = answers) => {
     const finalScore = quizQuestions.reduce((total, q, idx) => {
       return latestAnswers[idx] === q.correct ? total + 1 : total;
@@ -365,13 +437,17 @@ export default function QuizPageInner() {
         completedAt: new Date().toISOString(),
       });
 
+      const activeUserId = user?.id || userDetails?.id || "";
+
       update_user_stats({
-        userid: userDetails?.id || "",
+        userid: activeUserId,
         question_attempted: totalAttempted,
         question_corrected: finalScore,
         test_attempted: 1,
         global_rank: 5, // Placeholder for now
       });
+
+      void saveTestAttempt(latestAnswers, activeUserId);
     }
   };
 
@@ -891,8 +967,8 @@ export default function QuizPageInner() {
                 })}
               </div>
 
-              <div className="flex flex-wrap gap-4 pt-2">
-                <Link href="/practice" className="flex-1">
+              <div className="flex flex-wrap gap-3 pt-2">
+                <Link href="/practice" className="flex-1 min-w-[140px]">
                   <Button
                     variant="outline"
                     className="w-full bg-gray-600 border-gray-600 text-white"
@@ -900,12 +976,36 @@ export default function QuizPageInner() {
                     Practice Again
                   </Button>
                 </Link>
-                <Link href="/dashboard" className="flex-1">
+                <Link href="/past-tests" className="flex-1 min-w-[140px]">
+                  <Button
+                    variant="outline"
+                    className="w-full bg-gray-700 border-amber-500/40 text-amber-300 hover:bg-gray-600 hover:text-amber-200"
+                  >
+                    <History className="h-4 w-4 mr-2" />
+                    Past Tests
+                  </Button>
+                </Link>
+                <Link href="/dashboard" className="flex-1 min-w-[140px]">
                   <Button className="w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white border-0">
                     Back to Dashboard
                   </Button>
                 </Link>
               </div>
+              {attemptSaveState === "saving" && (
+                <p className="text-xs text-gray-400 text-center">
+                  Saving test attempt &amp; solutions...
+                </p>
+              )}
+              {attemptSaveState === "saved" && (
+                <p className="text-xs text-green-400 text-center">
+                  Attempt and solutions saved to Past Tests.
+                </p>
+              )}
+              {attemptSaveState === "error" && (
+                <p className="text-xs text-red-400 text-center">
+                  Could not save this attempt to Past Tests.
+                </p>
+              )}
             </CardContent>
           </Card>
         </div>
