@@ -150,18 +150,24 @@ interface UserStatsWritePayload {
 function mapAppwriteError(error: unknown): StatsServiceError {
   if (error instanceof StatsServiceError) return error;
   const errObj = error as { code?: number; message?: string };
-  const message =
+  const rawMessage =
     error instanceof Error
       ? error.message
       : typeof errObj?.message === "string"
         ? errObj.message
         : "Unexpected Appwrite error.";
-  const status = errObj?.code === 401 ? 503 : errObj?.code === 404 ? 404 : 502;
-  return new StatsServiceError(
-    message,
-    status,
-    errObj?.code === 401 ? "APPWRITE_API_KEY_INVALID" : "APPWRITE_REQUEST_FAILED"
-  );
+
+  if (errObj?.code === 401) {
+    console.error("Appwrite authentication error (401):", rawMessage);
+    return new StatsServiceError(
+      "Unable to authenticate with Appwrite. Verify APPWRITE_API_KEY, project ID, and endpoint in server environment variables, then restart the server.",
+      503,
+      "APPWRITE_API_KEY_INVALID"
+    );
+  }
+
+  const status = errObj?.code === 404 ? 404 : 502;
+  return new StatsServiceError(rawMessage, status, "APPWRITE_REQUEST_FAILED");
 }
 
 function isUnknownAttributeError(error: unknown): boolean {
