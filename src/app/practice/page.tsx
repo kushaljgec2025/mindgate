@@ -64,6 +64,7 @@ export default function PracticePage() {
   };
 
   const setQuizSession = useZustandStore((state) => state.setQuizSession);
+<<<<<<< HEAD
   const setQuestions = useZustandStore((state) => state.setQuizQuestions);
   const setQuizConfig = useZustandStore((state) => state.setQuizConfig);
   const pausedTest = useZustandStore((state) => state.pausedTest);
@@ -102,6 +103,13 @@ export default function PracticePage() {
     router.push("/quiz");
   };
 
+=======
+  const router = useRouter();
+  const handleStreamChange = (stream: string) => {
+    setSelectedStream(stream);
+    setSelectedTopics([]);
+  };
+>>>>>>> main
   const generateQuestions = async () => {
     if (!confirmReplacePausedDraft()) return;
     setLoading(true);
@@ -141,11 +149,14 @@ export default function PracticePage() {
         throw new Error("Invalid questions received");
       }
 
+<<<<<<< HEAD
       setQuizConfig({
         stream: selectedStream,
         topics: selectedTopics,
         difficulty: config.difficulty,
       });
+=======
+>>>>>>> main
       setQuizSession({
         questions: generatedQuestions,
         sessionId: Array.isArray(response) ? null : (response?.sessionId ?? null),

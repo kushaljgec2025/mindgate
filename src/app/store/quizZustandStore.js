@@ -1,4 +1,5 @@
 import { create } from "zustand";
+<<<<<<< HEAD
 import { persist, createJSONStorage } from "zustand/middleware";
 
 // SSR-safe localStorage wrapper so Zustand persist never errors on the server
@@ -65,6 +66,20 @@ const useZustandStore = create(
           completedTests: [],
           userDetails: null,
         }),
+=======
+
+const useZustandStore = create((set) => ({
+  // Quiz-related state
+  QuizQuestions: [],
+  sessionId: null,
+  sessionToken: null,
+  setQuizQuestions: (data) => set({ QuizQuestions: data }),
+  setQuizSession: ({ questions, sessionId, sessionToken }) =>
+    set({
+      QuizQuestions: questions ?? [],
+      sessionId: sessionId ?? null,
+      sessionToken: sessionToken ?? null,
+>>>>>>> main
     }),
     {
       name: "mindgate-quiz-store",
@@ -125,4 +140,21 @@ const useZustandStore = create(
   )
 );
 
+<<<<<<< HEAD
+=======
+  // User-related state
+  userDetails: null,
+  setUserDetails: (data) => set({ userDetails: data }),
+
+  // Optional: Clear store
+  clearStore: () =>
+    set({
+      QuizQuestions: [],
+      sessionId: null,
+      sessionToken: null,
+      userDetails: null,
+    }),
+}));
+
+>>>>>>> main
 export default useZustandStore;

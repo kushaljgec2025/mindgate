@@ -94,12 +94,22 @@ export const generateAIQuestions = async (config: {
   difficulty: string;
   questionCount: number;
 }) => {
+<<<<<<< HEAD
   const ai = getAIClient();
   const count = Math.min(Math.max(Math.trunc(config.questionCount || 5), 1), 25);
   const topicList =
     config.topics && config.topics.length > 0
       ? config.topics.join(", ")
       : config.stream;
+=======
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+  });
+  const response = await ai.models.generateContent({
+    model: "gemini-2.5-flash",
+    contents: `
+You are an expert in generating GATE exam preparation content. 
+>>>>>>> main
 
   const rawQuestions = await withRetry(async () => {
     const response = await ai.models.generateContent({
