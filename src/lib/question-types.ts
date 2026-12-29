@@ -2,6 +2,7 @@ export type Difficulty = "Easy" | "Medium" | "Hard";
 
 export type Question = {
   id?: number | string;
+  questionId?: string;
   question: string;
   options: string[];
   correct: number;

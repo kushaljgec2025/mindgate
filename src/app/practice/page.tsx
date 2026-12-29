@@ -20,20 +20,17 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
-import { ArrowLeft, Brain, Settings } from "lucide-react";
+import { ArrowLeft, Brain, PauseCircle, Play, Settings } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
-  sampleQuestions,
   streams,
   topics,
   branchQuestionBanks,
-} from "../(data)/staticData"; // Adjust the import path as necessary
-// import { generateAIQuestions } from "../../../utils/AIModel";
+} from "../(data)/staticData";
 import useZustandStore from "../../app/store/quizZustandStore";
 import Header from "../_components/Header/page";
-// Importing sample questions for testing
 
 export default function PracticePage() {
   const [selectedStream, setSelectedStream] = useState("");
@@ -41,13 +38,16 @@ export default function PracticePage() {
   const [difficulty, setDifficulty] = useState([2]);
   const [questionCount, setQuestionCount] = useState([10]);
   const [loading, setLoading] = useState(false);
-  // const [quizQuestions, setQuizQuestions] = useState([]);
 
   const handleTopicToggle = (topic: string) => {
     setSelectedTopics((prev) =>
-      // if the topic is already icluded then remove it from the list  and if its not in the list then add it to the list
-      prev.includes(topic) ? prev.filter((t) => t !== topic) : [...prev, topic],
+      prev.includes(topic) ? prev.filter((t) => t !== topic) : [...prev, topic]
     );
+  };
+
+  const handleStreamChange = (stream: string) => {
+    setSelectedStream(stream);
+    setSelectedTopics([]);
   };
 
   const getDifficultyLabel = (value: number) => {
@@ -63,10 +63,45 @@ export default function PracticePage() {
     }
   };
 
+  const setQuizSession = useZustandStore((state) => state.setQuizSession);
   const setQuestions = useZustandStore((state) => state.setQuizQuestions);
   const setQuizConfig = useZustandStore((state) => state.setQuizConfig);
+  const pausedTest = useZustandStore((state) => state.pausedTest);
+  const clearPausedTest = useZustandStore((state) => state.clearPausedTest);
+  const setResumeRequested = useZustandStore(
+    (state) => state.setResumeRequested
+  );
   const router = useRouter();
+
+  const hasPausedDraft = Boolean(
+    pausedTest &&
+    Array.isArray(pausedTest.questions) &&
+    pausedTest.questions.length > 0
+  );
+
+  const confirmReplacePausedDraft = () => {
+    if (!hasPausedDraft) return true;
+    const ok = window.confirm(
+      `You have a paused test saved (Question ${(pausedTest.currentQuestion ?? 0) + 1
+      } of ${pausedTest.questions.length
+      }). Starting a new practice session will replace it. Continue?`
+    );
+    if (ok) {
+      clearPausedTest();
+      fetch("/api/paused-test", { method: "DELETE" }).catch(() => { });
+    }
+    return ok;
+  };
+
+  const handleResumeDraftFromPractice = () => {
+    if (!hasPausedDraft) return;
+    setQuestions(pausedTest.questions);
+    setResumeRequested(true);
+    router.push("/quiz");
+  };
+
   const generateQuestions = async () => {
+    if (!confirmReplacePausedDraft()) return;
     setLoading(true);
     const config = {
       stream: selectedStream,
@@ -80,7 +115,7 @@ export default function PracticePage() {
         duration: 2000,
       });
     };
-    console.log("Generating questions...");
+
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
@@ -88,19 +123,19 @@ export default function PracticePage() {
         body: JSON.stringify(config),
       });
 
-      console.log("Status:", res.status);
-
       if (!res.ok) {
-        const errorText = await res.text();
-        console.log("Server error response:", errorText);
-        throw new Error("Failed to generate questions");
+        const errBody = await res.json().catch(() => null);
+        const message =
+          errBody?.error || `Failed to generate questions (${res.status})`;
+        throw new Error(message);
       }
 
       const response = await res.json();
-      console.log("API response:", response);
+      const generatedQuestions = Array.isArray(response)
+        ? response
+        : response?.questions;
 
-      if (!Array.isArray(response) || response.length === 0) {
-        console.log("Invalid format received:", response);
+      if (!Array.isArray(generatedQuestions) || generatedQuestions.length === 0) {
         throw new Error("Invalid questions received");
       }
 
@@ -109,18 +144,25 @@ export default function PracticePage() {
         topics: selectedTopics,
         difficulty: config.difficulty,
       });
-      setQuestions(response);
+      setQuizSession({
+        questions: generatedQuestions,
+        sessionId: Array.isArray(response) ? null : (response?.sessionId ?? null),
+        sessionToken: Array.isArray(response)
+          ? null
+          : (response?.sessionToken ?? null),
+      });
       router.push("/quiz");
-      showToast("Questions generated successfully!", "success");
+      showToast(`Generated ${generatedQuestions.length} questions!`, "success");
     } catch (error) {
       console.error("FULL ERROR:", error);
-      showToast("Failed to generate questions catch", "error");
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to generate questions. Please try again.";
+      showToast(message, "error");
     } finally {
       setLoading(false);
     }
-
-    // setQuestions(sampleQuestions);
-    // router.push("/quiz");
   };
 
   const activeBank = selectedStream
@@ -129,28 +171,52 @@ export default function PracticePage() {
 
   const startBranchQuestionBank = () => {
     if (activeBank.length === 0) return;
+    if (!confirmReplacePausedDraft()) return;
 
-    const filteredByTopic =
-      selectedTopics.length > 0
-        ? activeBank.filter((q) => selectedTopics.includes(q.topic))
-        : activeBank;
-
-    const pool = filteredByTopic.length > 0 ? filteredByTopic : activeBank;
-
-    // Sort matching difficulty first while keeping diagram questions handy
+    const targetCount = questionCount[0];
     const targetDifficulty = getDifficultyLabel(difficulty[0]);
-    const sorted = [...pool].sort((a, b) => {
-      const diffScoreA = a.difficulty === targetDifficulty ? 0 : 1;
-      const diffScoreB = b.difficulty === targetDifficulty ? 0 : 1;
-      if (diffScoreA !== diffScoreB) return diffScoreA - diffScoreB;
-      const diagScoreA = a.diagramSvg || a.imageUrl ? 0 : 1;
-      const diagScoreB = b.diagramSvg || b.imageUrl ? 0 : 1;
-      return diagScoreA - diagScoreB;
-    });
 
-    const selected = sorted.slice(0, questionCount[0]);
-    setQuestions(selected);
-    toast.success(`Loaded ${selected.length} ${selectedStream} GATE questions!`);
+    const sortPool = (list: typeof activeBank) =>
+      [...list].sort((a, b) => {
+        const diffScoreA = a.difficulty === targetDifficulty ? 0 : 1;
+        const diffScoreB = b.difficulty === targetDifficulty ? 0 : 1;
+        if (diffScoreA !== diffScoreB) return diffScoreA - diffScoreB;
+        const diagScoreA = a.diagramSvg || a.imageUrl ? 0 : 1;
+        const diagScoreB = b.diagramSvg || b.imageUrl ? 0 : 1;
+        return diagScoreA - diagScoreB;
+      });
+
+    const matchingTopics =
+      selectedTopics.length > 0
+        ? sortPool(activeBank.filter((q) => selectedTopics.includes(q.topic)))
+        : sortPool(activeBank);
+
+    const selected = [...matchingTopics.slice(0, targetCount)];
+
+    if (selected.length < targetCount) {
+      const usedIds = new Set(selected.map((q) => q.id));
+      const extras = sortPool(activeBank.filter((q) => !usedIds.has(q.id)));
+      selected.push(...extras.slice(0, targetCount - selected.length));
+    }
+
+    setQuizConfig({
+      stream: selectedStream,
+      topics: selectedTopics,
+      difficulty: targetDifficulty,
+    });
+    // Curated local question banks do not carry a signed AI session token.
+    setQuizSession({
+      questions: selected,
+      sessionId: null,
+      sessionToken: null,
+    });
+    const toppedUp =
+      selectedTopics.length > 0 && matchingTopics.length < selected.length;
+    toast.success(
+      toppedUp
+        ? `Loaded ${selected.length} ${selectedStream} GATE questions (topped up from related topics).`
+        : `Loaded ${selected.length} ${selectedStream} GATE questions!`
+    );
     router.push("/quiz");
   };
 
@@ -193,18 +259,18 @@ export default function PracticePage() {
               <CardContent>
                 <Select
                   value={selectedStream}
-                  onValueChange={setSelectedStream}
+                  onValueChange={handleStreamChange}
                 >
                   <SelectTrigger className="bg-gray-700 border-gray-600 text-white">
                     <SelectValue placeholder="Choose your stream" />
                   </SelectTrigger>
-                  <SelectContent className="bg-gray-800  border-gray-700">
+                  <SelectContent className="bg-gray-800 border-gray-700">
                     <SelectGroup>
                       {streams.map((stream) => (
                         <SelectItem
                           key={stream}
                           value={stream}
-                          className="text-white "
+                          className="text-white"
                         >
                           {stream}
                         </SelectItem>
@@ -245,7 +311,7 @@ export default function PracticePage() {
                         >
                           {topic}
                         </Button>
-                      ),
+                      )
                     )}
                   </div>
                 </CardContent>
@@ -254,7 +320,6 @@ export default function PracticePage() {
 
             {/* Difficulty & Question Count */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/*select difficulty and question count*/}
               <Card className="bg-gradient-to-br from-gray-800 to-gray-900 border-gray-700 shadow-xl">
                 <CardHeader>
                   <CardTitle className="text-white">Difficulty Level</CardTitle>
@@ -280,10 +345,9 @@ export default function PracticePage() {
                   </div>
                   <div className="text-center">
                     <Badge
-                      className={`bg-gradient-to-r  text-white border-0
+                      className={`bg-gradient-to-r text-white border-0
                         ${difficulty[0] === 1 && "from-green-400 to-green-600"}
-                        ${
-                          difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
+                        ${difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
                         }
                         ${difficulty[0] === 3 && "from-red-400 to-red-600"}
                         `}
@@ -293,7 +357,7 @@ export default function PracticePage() {
                   </div>
                 </CardContent>
               </Card>
-              {/*select Question count and question count*/}
+
               <Card className="bg-gradient-to-br from-gray-800 to-gray-900 border-gray-700 shadow-xl">
                 <CardHeader>
                   <CardTitle className="text-white">
@@ -376,12 +440,10 @@ export default function PracticePage() {
                     Difficulty
                   </p>
                   <Badge
-                    className={`bg-gradient-to-r  ${
-                      difficulty[0] === 1 && "from-green-400 to-green-600"
-                    }
-                        ${
-                          difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
-                        }
+                    className={`bg-gradient-to-r ${difficulty[0] === 1 && "from-green-400 to-green-600"
+                      }
+                        ${difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
+                      }
                         ${difficulty[0] === 3 && "from-red-400 to-red-600"}
                          text-white border-0`}
                   >
@@ -411,10 +473,39 @@ export default function PracticePage() {
               </CardContent>
             </Card>
 
+            {hasPausedDraft && (
+              <Card className="border-amber-500/50 bg-gradient-to-br from-amber-600/15 to-gray-900 shadow-lg">
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <PauseCircle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-semibold text-white">
+                        Paused Test In Progress
+                      </p>
+                      <p className="text-xs text-gray-300 mt-0.5">
+                        Question {(pausedTest.currentQuestion ?? 0) + 1} of{" "}
+                        {pausedTest.questions.length}. Starting a new session
+                        will replace your saved draft.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleResumeDraftFromPractice}
+                    className="w-full bg-gray-800 border-amber-500/50 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
+                  >
+                    <Play className="h-3.5 w-3.5 mr-1.5" />
+                    Resume Paused Test
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
+
             <Button
-              className={`w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white hover:from-amber-400/90 hover:to-amber-600/90 
-                ${loading ? "animate-pulse" : ""}
-                `}
+              className={`w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white hover:from-amber-400/90 hover:to-amber-600/90 ${loading ? "animate-pulse" : ""
+                }`}
               disabled={
                 !selectedStream || selectedTopics.length === 0 || loading
               }
@@ -422,7 +513,7 @@ export default function PracticePage() {
             >
               {loading ? (
                 <div className="flex items-center gap-2 animate-pulse">
-                  <div className="h-4 w-4  border-b-2 border-white  rounded-full animate-spin" />
+                  <div className="h-4 w-4 border-b-2 border-white rounded-full animate-spin" />
                   Generating...
                 </div>
               ) : (

@@ -286,4 +286,91 @@ export const eceGateQuestions: Question[] = [
     explanation:
       "C = 4 kHz × log₂(1 + 15) = 4 × log₂(16) = 4 × 4 = 16 kbps.",
   },
+  {
+    id: "ece-net-2",
+    stream: "Electronics & Communication",
+    topic: "Networks",
+    difficulty: "Easy",
+    question:
+      "In a series RLC circuit at resonance, the total impedance Z is equal to:",
+    options: ["R", "ωL", "1 / (ωC)", "√(R² + (ωL)²)"],
+    correct: 0,
+    explanation:
+      "At resonance, inductive reactance XL equals capacitive reactance XC, so they cancel and total impedance Z = R (minimum).",
+  },
+  {
+    id: "ece-ed-2",
+    stream: "Electronics & Communication",
+    topic: "Electronic Devices",
+    difficulty: "Medium",
+    question:
+      "For an ideal n-channel MOSFET operating in the saturation region, the drain current ID is primarily proportional to:",
+    options: ["VDS", "(VGS − Vt)", "(VGS − Vt)²", "√(VGS − Vt)"],
+    correct: 2,
+    explanation:
+      "In saturation (neglecting channel-length modulation), ID = (1/2) μn Cox (W/L) (VGS − Vt)².",
+  },
+  {
+    id: "ece-cs-2",
+    stream: "Electronics & Communication",
+    topic: "Control Systems",
+    difficulty: "Easy",
+    question:
+      "In the Routh-Hurwitz stability criterion, the number of poles in the right-half s-plane equals:",
+    options: [
+      "The total degree of the characteristic polynomial",
+      "The number of sign changes in the first column of the Routh array",
+      "The number of zeros in the last row",
+      "Half the number of coefficients",
+    ],
+    correct: 1,
+    explanation:
+      "Each sign change in the first column of the Routh table corresponds to one root (pole) in the open right-half s-plane.",
+  },
+  {
+    id: "ece-em-2",
+    stream: "Electronics & Communication",
+    topic: "Electromagnetics",
+    difficulty: "Medium",
+    question:
+      "For a lossless transmission line with characteristic impedance Z0 = 50 Ω terminated in a load ZL = 100 Ω, what is the voltage reflection coefficient ΓL?",
+    options: ["−1/3", "0", "+1/3", "+1/2"],
+    correct: 2,
+    explanation:
+      "ΓL = (ZL − Z0) / (ZL + Z0) = (100 − 50) / (100 + 50) = 50 / 150 = +1/3.",
+  },
+  {
+    id: "ece-vlsi-2",
+    stream: "Electronics & Communication",
+    topic: "VLSI",
+    difficulty: "Easy",
+    question:
+      "Which of the following is the primary cause of dynamic power dissipation in a CMOS digital gate?",
+    options: [
+      "Subthreshold leakage current",
+      "Charging and discharging of load capacitance (α C V² f)",
+      "Reverse-biased diode breakdown",
+      "Gate oxide tunneling only",
+    ],
+    correct: 1,
+    explanation:
+      "Dynamic switching power is given by Pdyn = α · CL · VDD² · f due to repeated charging and discharging of load capacitances.",
+  },
+  {
+    id: "ece-math-2",
+    stream: "Electronics & Communication",
+    topic: "Engineering Mathematics",
+    difficulty: "Medium",
+    question:
+      "For a complex analytic function f(z), the Cauchy-Riemann equations relate partial derivatives of u(x,y) and v(x,y) as:",
+    options: [
+      "∂u/∂x = ∂v/∂y and ∂u/∂y = −∂v/∂x",
+      "∂u/∂x = −∂v/∂y and ∂u/∂y = ∂v/∂x",
+      "∂u/∂x = ∂u/∂y and ∂v/∂x = ∂v/∂y",
+      "∂u/∂x = 0 and ∂v/∂y = 0",
+    ],
+    correct: 0,
+    explanation:
+      "For f(z) = u(x,y) + jv(x,y) to be analytic, u and v must satisfy ∂u/∂x = ∂v/∂y and ∂u/∂y = −∂v/∂x.",
+  },
 ];

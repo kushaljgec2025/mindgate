@@ -277,4 +277,91 @@ export const inGateQuestions: Question[] = [
     explanation:
       "NA = √(n1² − n2²) = √(2.25 − 2.1904) = √0.0596 ≈ 0.244.",
   },
+  {
+    id: "in-ec-2",
+    stream: "Instrumentation Engineering",
+    topic: "Electrical Circuits",
+    difficulty: "Easy",
+    question:
+      "According to Kirchhoff's Current Law (KCL), the algebraic sum of currents meeting at any node in a lumped circuit is:",
+    options: ["Positive", "Negative", "Zero", "Equal to node voltage"],
+    correct: 2,
+    explanation:
+      "KCL expresses conservation of charge: the sum of currents entering a node equals the sum of currents leaving it.",
+  },
+  {
+    id: "in-ae-2",
+    stream: "Instrumentation Engineering",
+    topic: "Analog Electronics",
+    difficulty: "Medium",
+    question:
+      "Why is an instrumentation amplifier (3 op-amp topology) preferred for amplifying millivolt transducer bridge outputs?",
+    options: [
+      "Low input impedance and low CMRR",
+      "Very high input impedance, high CMRR, and single-resistor gain adjustment",
+      "It only works for high-voltage AC power lines",
+      "It eliminates the need for power supplies",
+    ],
+    correct: 1,
+    explanation:
+      "Instrumentation amplifiers offer very high input impedance (preventing bridge loading), very high CMRR (rejecting common-mode noise), and easy gain tuning.",
+  },
+  {
+    id: "in-de-2",
+    stream: "Instrumentation Engineering",
+    topic: "Digital Electronics",
+    difficulty: "Easy",
+    question:
+      "Which type of analog-to-digital converter (ADC) offers the fastest conversion speed for high-frequency applications?",
+    options: [
+      "Dual-slope integrating ADC",
+      "Successive Approximation Register (SAR) ADC",
+      "Flash (parallel comparator) ADC",
+      "Counter-type ramp ADC",
+    ],
+    correct: 2,
+    explanation:
+      "A Flash ADC uses 2^n − 1 parallel comparators to convert in a single clock cycle, making it the fastest ADC architecture.",
+  },
+  {
+    id: "in-cs-2",
+    stream: "Instrumentation Engineering",
+    topic: "Control Systems",
+    difficulty: "Easy",
+    question:
+      "Which controller action provides anticipation of future error based on its rate of change?",
+    options: [
+      "Proportional (P)",
+      "Integral (I)",
+      "Derivative (D)",
+      "On-Off control",
+    ],
+    correct: 2,
+    explanation:
+      "Derivative control acts proportionally to de(t)/dt, adding damping and anticipating fast-changing errors.",
+  },
+  {
+    id: "in-ss-2",
+    stream: "Instrumentation Engineering",
+    topic: "Signals and Systems",
+    difficulty: "Easy",
+    question:
+      "The Fourier transform of a rectangular pulse in the time domain is what shape in the frequency domain?",
+    options: ["Gaussian", "Sinc function", "Unit step", "Constant"],
+    correct: 1,
+    explanation:
+      "A rectangular pulse of width T transforms to T · sinc(fT) in the frequency domain.",
+  },
+  {
+    id: "in-math-2",
+    stream: "Instrumentation Engineering",
+    topic: "Engineering Mathematics",
+    difficulty: "Easy",
+    question:
+      "For a square matrix A of size 3×3, if det(A) = 0, then A is called:",
+    options: ["Orthogonal", "Singular (non-invertible)", "Identity", "Symmetric"],
+    correct: 1,
+    explanation:
+      "A square matrix with zero determinant has no inverse and is called a singular matrix.",
+  },
 ];

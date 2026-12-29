@@ -271,4 +271,86 @@ export const cheGateQuestions: Question[] = [
     explanation:
       "Sphericity Φs is the ratio of the surface area of a sphere of equal volume to the particle's actual surface area, so Φs = 1.0 for a sphere.",
   },
+  {
+    id: "che-pc-2",
+    stream: "Chemical Engineering",
+    topic: "Process Calculations",
+    difficulty: "Easy",
+    question:
+      "According to the ideal gas law at standard conditions, 1 kmol of an ideal gas occupies approximately what volume at 0°C (273.15 K) and 1 atm?",
+    options: ["11.2 m³", "22.4 m³", "24.8 m³", "44.8 m³"],
+    correct: 1,
+    explanation:
+      "At STP (273.15 K, 1 atm), molar volume of an ideal gas is 22.414 L/mol = 22.4 m³/kmol.",
+  },
+  {
+    id: "che-fm-2",
+    stream: "Chemical Engineering",
+    topic: "Fluid Mechanics",
+    difficulty: "Medium",
+    question:
+      "For laminar flow inside a smooth circular pipe (Re < 2100), the Fanning friction factor f is given by:",
+    options: ["16 / Re", "32 / Re", "64 / Re", "0.079 / Re^0.25"],
+    correct: 0,
+    explanation:
+      "The Fanning friction factor for laminar pipe flow is f = 16 / Re (while the Darcy-Weisbach friction factor is fD = 64 / Re).",
+  },
+  {
+    id: "che-td-2",
+    stream: "Chemical Engineering",
+    topic: "Thermodynamics",
+    difficulty: "Easy",
+    question:
+      "For an ideal solution following Raoult's law, the partial pressure p_i of component i in the vapor phase equals:",
+    options: [
+      "x_i · P_i^sat",
+      "y_i · P_i^sat",
+      "x_i / P_i^sat",
+      "(1 − x_i) · P_total",
+    ],
+    correct: 0,
+    explanation:
+      "Raoult's law states p_i = y_i · P = x_i · P_i^sat, where x_i is liquid mole fraction and P_i^sat is saturation vapor pressure.",
+  },
+  {
+    id: "che-ipc-2",
+    stream: "Chemical Engineering",
+    topic: "Instrumentation and Process Control",
+    difficulty: "Easy",
+    question:
+      "A standard first-order process has transfer function G(s) = K / (τs + 1). What is the time taken for its step response to reach 63.2% of its final steady-state value?",
+    options: ["0.5τ", "τ", "2τ", "5τ"],
+    correct: 1,
+    explanation:
+      "At t = τ, y(τ) = K(1 − e⁻¹) ≈ 0.632·K (63.2% of the final value).",
+  },
+  {
+    id: "che-pde-2",
+    stream: "Chemical Engineering",
+    topic: "Plant Design and Economics",
+    difficulty: "Easy",
+    question:
+      "In engineering economics, the payback period of a project measures the:",
+    options: [
+      "Total lifetime profit divided by tax",
+      "Time required to recover the initial capital investment from cash flows",
+      "Depreciation rate of heat exchangers",
+      "Interest rate where NPV equals infinity",
+    ],
+    correct: 1,
+    explanation:
+      "Payback period is the length of time needed for cumulative net cash inflows to equal the initial capital investment.",
+  },
+  {
+    id: "che-math-2",
+    stream: "Chemical Engineering",
+    topic: "Engineering Mathematics",
+    difficulty: "Medium",
+    question:
+      "What is the Laplace transform of f(t) = e^(−at) for Re(s) > −a?",
+    options: ["1 / (s − a)", "1 / (s + a)", "a / (s² + a²)", "s / (s² + a²)"],
+    correct: 1,
+    explanation:
+      "L{e^(−at)} = ∫₀^∞ e^(−(s+a)t) dt = 1 / (s + a).",
+  },
 ];

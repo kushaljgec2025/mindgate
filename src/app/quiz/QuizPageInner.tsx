@@ -1,5 +1,6 @@
-import useZustandStore from "../store/quizZustandStore";
+"use client";
 
+import useZustandStore from "../store/quizZustandStore";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -7,26 +8,41 @@ import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
+  calculateAccuracy,
+  formatAccuracy,
+  type AccuracyRankedStudent,
+  type MindGateRankedStudent,
+} from "@/lib/ranking";
+import {
+  AlertTriangle,
   ArrowLeft,
+  Bookmark,
   CheckCircle,
   Clock,
   History,
+  LayoutGrid,
   Lightbulb,
   Loader2,
+  LogOut,
   Maximize2,
+  Pause,
+  Play,
   SkipForward,
   Sparkles,
+  Target,
   Trophy,
   X,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 import { useUser } from "@clerk/nextjs";
 import { toast } from "sonner";
 import Stopwatch from "../_components/Stopwatch";
 import type { Question } from "@/lib/question-types";
 import { sanitizeSvg } from "@/lib/sanitize-svg";
+import MathText from "@/components/MathText";
 import {
   buildLocalTestAttemptRecord,
   markLocalTestAttemptSynced,
@@ -34,15 +50,39 @@ import {
 } from "@/lib/local-test-attempts";
 import type { TestAttemptRecord } from "@/lib/test-attempts";
 
+type RankingSubmitSummary = {
+  validAttempts: number;
+  validCorrect: number;
+  accuracy: number | null;
+  ignoredUnanswered: number;
+  ignoredDuplicates: number;
+  ignoredInvalid: number;
+};
+
 export default function QuizPageInner() {
+  const router = useRouter();
+  const { user } = useUser();
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<string>("");
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [skippedQuestions, setSkippedQuestions] = useState<
     Record<number, boolean>
   >({});
+  const [markedForReview, setMarkedForReview] = useState<
+    Record<number, boolean>
+  >({});
+  const [showOverviewModal, setShowOverviewModal] = useState(false);
   const [showResult, setShowResult] = useState(false);
   const [score, setScore] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [initialTimerSeconds, setInitialTimerSeconds] = useState<number | null>(
+    null
+  );
+  const [timerKey, setTimerKey] = useState(0);
+  const [timeLeft, setTimeLeft] = useState<number>(0);
+  const timeLeftRef = useRef<number>(0);
+  const resumedRef = useRef(false);
   const [generatingDiagram, setGeneratingDiagram] = useState(false);
   const [diagramZoomOpen, setDiagramZoomOpen] = useState(false);
   const [expandedExplanations, setExpandedExplanations] = useState<
@@ -54,6 +94,15 @@ export default function QuizPageInner() {
   const [attemptSaveState, setAttemptSaveState] = useState<
     "idle" | "saving" | "saved" | "error"
   >("idle");
+  const [rankingSubmitting, setRankingSubmitting] = useState(false);
+  const [rankingError, setRankingError] = useState<string | null>(null);
+  const [rankingSummary, setRankingSummary] =
+    useState<RankingSubmitSummary | null>(null);
+  const [accuracyStats, setAccuracyStats] =
+    useState<AccuracyRankedStudent | null>(null);
+  const [mindGateStats, setMindGateStats] =
+    useState<MindGateRankedStudent | null>(null);
+  const [difficultyPersisted, setDifficultyPersisted] = useState(true);
   const statsSubmittedRef = useRef(false);
 
   const toggleExplanation = (index: number) => {
@@ -63,17 +112,139 @@ export default function QuizPageInner() {
     }));
   };
 
-  const { user } = useUser();
   const quizQuestions: Question[] = useZustandStore(
     (state) => state.QuizQuestions
   );
+  const sessionToken: string | null = useZustandStore(
+    (state) => state.sessionToken
+  );
+  const setQuizQuestions = useZustandStore((state) => state.setQuizQuestions);
   const updateQuestionDiagram = useZustandStore(
     (state) => state.updateQuestionDiagram
   );
+  const pausedTest = useZustandStore((state) => state.pausedTest);
+  const setPausedTest = useZustandStore((state) => state.setPausedTest);
+  const resumeRequested = useZustandStore((state) => state.resumeRequested);
+  const setResumeRequested = useZustandStore(
+    (state) => state.setResumeRequested
+  );
+  const clearPausedTest = useZustandStore((state) => state.clearPausedTest);
+  const addCompletedTest = useZustandStore((state) => state.addCompletedTest);
   const quizConfig = useZustandStore((state) => state.quizConfig);
   const userDetails = useZustandStore((state) => state.userDetails);
 
-  // Prefetch the next question's raster image in the background to prevent exam delay
+  // Restore saved snapshot when resuming a paused test (or initialize fresh timer)
+  useEffect(() => {
+    if (resumedRef.current) return;
+
+    if (
+      resumeRequested &&
+      pausedTest &&
+      Array.isArray(pausedTest.questions) &&
+      pausedTest.questions.length > 0
+    ) {
+      resumedRef.current = true;
+      setQuizQuestions(pausedTest.questions);
+      const restoredIndex = Math.min(
+        Math.max(0, Number(pausedTest.currentQuestion || 0)),
+        pausedTest.questions.length - 1
+      );
+      const restoredAnswers = pausedTest.answers || {};
+      const restoredSkipped = pausedTest.skippedQuestions || {};
+      const restoredMarked = pausedTest.markedForReview || {};
+      const restoredTime = Math.max(
+        1,
+        Number(pausedTest.timeLeft || pausedTest.questions.length * 2 * 60)
+      );
+
+      setCurrentQuestion(restoredIndex);
+      setAnswers(restoredAnswers);
+      setSkippedQuestions(restoredSkipped);
+      setMarkedForReview(restoredMarked);
+      setScore(Number(pausedTest.score || 0));
+      setSelectedAnswer(
+        restoredAnswers[restoredIndex] !== undefined
+          ? restoredAnswers[restoredIndex].toString()
+          : ""
+      );
+      setInitialTimerSeconds(restoredTime);
+      setTimeLeft(restoredTime);
+      timeLeftRef.current = restoredTime;
+      setTimerKey((k) => k + 1);
+      setIsPaused(false);
+      setResumeRequested(false);
+      toast.success("Resumed your paused test!");
+      return;
+    }
+
+    if (quizQuestions.length > 0 && initialTimerSeconds === null) {
+      const defaultDuration = quizQuestions.length * 2 * 60;
+      setInitialTimerSeconds(defaultDuration);
+      setTimeLeft(defaultDuration);
+      timeLeftRef.current = defaultDuration;
+    }
+  }, [
+    resumeRequested,
+    pausedTest,
+    quizQuestions.length,
+    initialTimerSeconds,
+    setQuizQuestions,
+    setResumeRequested,
+  ]);
+
+  const handleSaveAndExit = async () => {
+    if (!quizQuestions || quizQuestions.length === 0) return;
+
+    setIsPaused(true);
+    setSavingDraft(true);
+
+    const latestAnswers =
+      selectedAnswer !== ""
+        ? {
+          ...answers,
+          [currentQuestion]: Number.parseInt(selectedAnswer, 10),
+        }
+        : answers;
+
+    const currentScore = quizQuestions.reduce((total, q, idx) => {
+      return latestAnswers[idx] === q.correct ? total + 1 : total;
+    }, 0);
+
+    const remaining =
+      timeLeftRef.current > 0
+        ? timeLeftRef.current
+        : initialTimerSeconds ?? quizQuestions.length * 2 * 60;
+
+    const snapshot = {
+      questions: quizQuestions,
+      currentQuestion,
+      answers: latestAnswers,
+      skippedQuestions,
+      markedForReview,
+      score: currentScore,
+      timeLeft: remaining,
+      status: "paused" as const,
+      savedAt: new Date().toISOString(),
+    };
+
+    setPausedTest(snapshot);
+
+    try {
+      await fetch("/api/paused-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(snapshot),
+      });
+    } catch {
+      // Local snapshot is already saved cleanly
+    } finally {
+      setSavingDraft(false);
+    }
+
+    toast.success("Test paused & saved. Resume anytime from your dashboard.");
+    router.push("/dashboard");
+  };
+
   useEffect(() => {
     const nextImageUrl = quizQuestions?.[currentQuestion + 1]?.imageUrl;
     if (nextImageUrl && typeof window !== "undefined") {
@@ -82,18 +253,18 @@ export default function QuizPageInner() {
     }
   }, [currentQuestion, quizQuestions]);
 
-  // Close zoom modal on Escape key
   useEffect(() => {
-    if (!diagramZoomOpen && !resultZoomQuestion) return;
+    if (!diagramZoomOpen && !resultZoomQuestion && !showOverviewModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setDiagramZoomOpen(false);
         setResultZoomQuestion(null);
+        setShowOverviewModal(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [diagramZoomOpen, resultZoomQuestion]);
+  }, [diagramZoomOpen, resultZoomQuestion, showOverviewModal]);
 
   const handleGenerateDiagram = async () => {
     const activeQuestion = quizQuestions?.[currentQuestion];
@@ -151,13 +322,68 @@ export default function QuizPageInner() {
     }
   };
 
+  const submitForRankings = async (latestAnswers: Record<number, number>) => {
+    const answerItems = quizQuestions
+      .map((q, idx) => {
+        const selected = latestAnswers[idx];
+        if (selected === undefined) return null;
+        return {
+          questionId: q.questionId ?? "",
+          selectedIndex: selected,
+        };
+      })
+      .filter(
+        (item): item is { questionId: string; selectedIndex: number } =>
+          item !== null && Boolean(item.questionId)
+      );
+
+    if (!sessionToken || answerItems.length === 0) {
+      return;
+    }
+
+    setRankingSubmitting(true);
+    setRankingError(null);
+    try {
+      const res = await fetch("/api/quiz/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionToken,
+          answers: answerItems,
+        }),
+      });
+
+      const payload = await res.json();
+      if (!res.ok) {
+        if (payload?.submission) setRankingSummary(payload.submission);
+        setRankingError(
+          payload?.error ?? "Unable to update verified ranking stats."
+        );
+        return;
+      }
+
+      setRankingSummary(payload.submission);
+      setAccuracyStats(payload.accuracyStats ?? null);
+      setMindGateStats(payload.mindGateStats ?? null);
+      setDifficultyPersisted(Boolean(payload.difficultyPersisted ?? true));
+    } catch (error) {
+      console.error("Ranking submission error:", error);
+      setRankingError("Network error updating rankings.");
+    } finally {
+      setRankingSubmitting(false);
+    }
+  };
+
   const saveTestAttempt = async (
     latestAnswers: Record<number, number>,
     activeUserId: string
   ) => {
     setAttemptSaveState("saving");
     const payload = {
-      stream: quizConfig?.stream || "General",
+      stream:
+        quizConfig?.stream ||
+        quizQuestions.find((q) => q.stream)?.stream ||
+        "General",
       difficulty: quizConfig?.difficulty || "Mixed",
       topics:
         Array.isArray(quizConfig?.topics) && quizConfig.topics.length > 0
@@ -211,18 +437,83 @@ export default function QuizPageInner() {
     const finalScore = quizQuestions.reduce((total, q, idx) => {
       return latestAnswers[idx] === q.correct ? total + 1 : total;
     }, 0);
+    const totalAttempted = Object.keys(latestAnswers).length;
 
     setScore(finalScore);
+    setShowOverviewModal(false);
     setShowResult(true);
+    setIsPaused(false);
+
+    clearPausedTest();
+    fetch("/api/paused-test", { method: "DELETE" }).catch(() => { });
 
     if (!statsSubmittedRef.current) {
       statsSubmittedRef.current = true;
+      const totalQuestions = quizQuestions.length;
+      const uniqueTopics = Array.from(
+        new Set(quizQuestions.map((q) => q.topic).filter(Boolean))
+      );
+      const primaryStream =
+        quizQuestions.find((q) => q.stream)?.stream || "GATE Practice";
+      const title =
+        uniqueTopics.length === 1
+          ? uniqueTopics[0]
+          : uniqueTopics.length > 1
+            ? `${uniqueTopics[0]} + ${uniqueTopics.length - 1} more`
+            : primaryStream;
+      const accuracy =
+        totalQuestions > 0 ? Math.round((finalScore / totalQuestions) * 100) : 0;
+
+      const currentSkippedCount = Object.keys(skippedQuestions).filter(
+        (k) => latestAnswers[Number(k)] === undefined
+      ).length;
+      const currentMarkedCount = Object.keys(markedForReview).filter(
+        (k) => markedForReview[Number(k)]
+      ).length;
+
+      addCompletedTest({
+        id: `quiz-${Date.now()}`,
+        title,
+        stream: primaryStream,
+        totalQuestions,
+        attemptedCount: totalAttempted,
+        skippedCount: currentSkippedCount,
+        markedCount: currentMarkedCount,
+        correctCount: finalScore,
+        accuracy,
+        completedAt: new Date().toISOString(),
+      });
+
       const activeUserId = user?.id || userDetails?.id || "";
+
+      // When a signed AI sessionToken exists, submit authoritatively via /api/quiz/submit
+      // so both overall & per-difficulty ranking stats stay verified and synced.
+      // Otherwise save via /api/test-attempts (for local/question-bank sessions).
+      if (sessionToken) {
+        void submitForRankings(latestAnswers);
+      }
       void saveTestAttempt(latestAnswers, activeUserId);
     }
   };
 
+  const handleToggleMarkForReview = () => {
+    setMarkedForReview((prev) => {
+      const next = { ...prev };
+      if (next[currentQuestion]) {
+        delete next[currentQuestion];
+      } else {
+        next[currentQuestion] = true;
+      }
+      return next;
+    });
+  };
+
   const handleSkip = () => {
+    if (currentQuestion >= quizQuestions.length - 1) {
+      setShowOverviewModal(true);
+      return;
+    }
+
     const updatedAnswers = { ...answers };
     delete updatedAnswers[currentQuestion];
     setAnswers(updatedAnswers);
@@ -231,14 +522,10 @@ export default function QuizPageInner() {
       [currentQuestion]: true,
     }));
 
-    if (currentQuestion < quizQuestions.length - 1) {
-      const nextIndex = currentQuestion + 1;
-      setCurrentQuestion(nextIndex);
-      const saved = updatedAnswers[nextIndex];
-      setSelectedAnswer(saved !== undefined ? saved.toString() : "");
-    } else {
-      finishQuiz(updatedAnswers);
-    }
+    const nextIndex = currentQuestion + 1;
+    setCurrentQuestion(nextIndex);
+    const saved = updatedAnswers[nextIndex];
+    setSelectedAnswer(saved !== undefined ? saved.toString() : "");
   };
 
   const goToQuestion = (nextIndex: number) => {
@@ -257,9 +544,9 @@ export default function QuizPageInner() {
     const latestAnswers =
       selectedAnswer !== ""
         ? {
-            ...answers,
-            [currentQuestion]: Number.parseInt(selectedAnswer, 10),
-          }
+          ...answers,
+          [currentQuestion]: Number.parseInt(selectedAnswer, 10),
+        }
         : answers;
 
     if (selectedAnswer !== "") {
@@ -280,15 +567,32 @@ export default function QuizPageInner() {
   const skippedCount = Object.keys(skippedQuestions).filter(
     (k) => answers[Number(k)] === undefined
   ).length;
+  const markedCount = Object.keys(markedForReview).filter(
+    (k) => markedForReview[Number(k)]
+  ).length;
+  const notAttemptedOverviewCount = Math.max(
+    0,
+    quizQuestions.length - answeredCount - skippedCount
+  );
+  const isLastQuestion = currentQuestion === quizQuestions.length - 1;
+  const isCurrentMarked = Boolean(markedForReview[currentQuestion]);
 
-  const progress = ((currentQuestion + 1) / quizQuestions.length) * 100;
+  const progress =
+    quizQuestions.length > 0
+      ? ((currentQuestion + 1) / quizQuestions.length) * 100
+      : 0;
 
   const question = quizQuestions?.[currentQuestion];
 
   if (!quizQuestions || quizQuestions.length === 0 || !question) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 via-black to-gray-800">
-        <div className="text-white text-lg">Loading questions...</div>
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-gradient-to-br from-gray-900 via-black to-gray-800 p-4 text-center">
+        <div className="text-white text-lg">No active quiz session found.</div>
+        <Link href="/practice">
+          <Button className="bg-gradient-to-r from-amber-400 to-amber-600 text-white border-0">
+            Start a New Practice Session
+          </Button>
+        </Link>
       </div>
     );
   }
@@ -302,9 +606,8 @@ export default function QuizPageInner() {
     const overallAccuracy =
       totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
     const attemptedAccuracy =
-      attemptedCount > 0 ? Math.round((correctCount / attemptedCount) * 100) : 0;
+      attemptedCount > 0 ? (correctCount / attemptedCount) * 100 : null;
 
-    // SVG donut ring geometry (LeetCode-style progress ring)
     const radius = 52;
     const circumference = 2 * Math.PI * radius;
     const correctLen =
@@ -335,10 +638,9 @@ export default function QuizPageInner() {
             </CardHeader>
 
             <CardContent className="space-y-6">
-              {/* Test Score & LeetCode-style Metrics Dashboard (only shown after submission) */}
+              {/* Donut Metrics Dashboard */}
               <div className="rounded-xl border border-gray-700 bg-gray-900/70 p-4">
                 <div className="flex flex-col sm:flex-row items-center gap-6">
-                  {/* Donut Progress Ring */}
                   <div className="relative flex items-center justify-center shrink-0">
                     <svg
                       width="136"
@@ -348,7 +650,6 @@ export default function QuizPageInner() {
                       role="img"
                       aria-label={`Score ${correctCount} out of ${totalQuestions}`}
                     >
-                      {/* Base track */}
                       <circle
                         cx="68"
                         cy="68"
@@ -357,7 +658,6 @@ export default function QuizPageInner() {
                         stroke="#334155"
                         strokeWidth="12"
                       />
-                      {/* Correct segment (green) */}
                       {correctLen > 0 && (
                         <circle
                           cx="68"
@@ -371,7 +671,6 @@ export default function QuizPageInner() {
                           strokeLinecap="butt"
                         />
                       )}
-                      {/* Incorrect segment (red) */}
                       {incorrectLen > 0 && (
                         <circle
                           cx="68"
@@ -385,7 +684,6 @@ export default function QuizPageInner() {
                           strokeLinecap="butt"
                         />
                       )}
-                      {/* Not Attempted segment (slate) */}
                       {notAttemptedLen > 0 && (
                         <circle
                           cx="68"
@@ -416,7 +714,6 @@ export default function QuizPageInner() {
                     </div>
                   </div>
 
-                  {/* Right-side Breakdown Bars (LeetCode dashboard style) */}
                   <div className="flex-1 w-full space-y-3">
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className="rounded-lg border border-gray-700 bg-gray-800/70 p-2">
@@ -424,7 +721,7 @@ export default function QuizPageInner() {
                           {totalQuestions}
                         </p>
                         <p className="text-[11px] text-gray-400">
-                          Total Submission
+                          Total Questions
                         </p>
                       </div>
                       <div className="rounded-lg border border-blue-500/30 bg-blue-600/10 p-2">
@@ -445,7 +742,6 @@ export default function QuizPageInner() {
                       </div>
                     </div>
 
-                    {/* Progress bars */}
                     <div className="space-y-2 text-xs">
                       <div>
                         <div className="flex justify-between mb-1">
@@ -460,11 +756,10 @@ export default function QuizPageInner() {
                           <div
                             className="h-full bg-green-500 rounded-full"
                             style={{
-                              width: `${
-                                totalQuestions > 0
+                              width: `${totalQuestions > 0
                                   ? (correctCount / totalQuestions) * 100
                                   : 0
-                              }%`,
+                                }%`,
                             }}
                           />
                         </div>
@@ -483,11 +778,10 @@ export default function QuizPageInner() {
                           <div
                             className="h-full bg-red-500 rounded-full"
                             style={{
-                              width: `${
-                                totalQuestions > 0
+                              width: `${totalQuestions > 0
                                   ? (incorrectCount / totalQuestions) * 100
                                   : 0
-                              }%`,
+                                }%`,
                             }}
                           />
                         </div>
@@ -507,11 +801,10 @@ export default function QuizPageInner() {
                           <div
                             className="h-full bg-slate-500 rounded-full"
                             style={{
-                              width: `${
-                                totalQuestions > 0
+                              width: `${totalQuestions > 0
                                   ? (notAttemptedCount / totalQuestions) * 100
                                   : 0
-                              }%`,
+                                }%`,
                             }}
                           />
                         </div>
@@ -522,7 +815,7 @@ export default function QuizPageInner() {
                       <span>
                         Attempted Accuracy:{" "}
                         <strong className="text-white">
-                          {attemptedCount > 0 ? `${attemptedAccuracy}%` : "N/A"}
+                          {formatAccuracy(attemptedAccuracy)}
                         </strong>
                       </span>
                       <span>
@@ -536,7 +829,158 @@ export default function QuizPageInner() {
                 </div>
               </div>
 
-              {/* Compact per-question breakdown with inline Explain button at the end of each question */}
+              {/* Ranking Verification & Two Independent Standings */}
+              {rankingSubmitting && (
+                <div className="rounded-lg border border-amber-500/30 bg-amber-950/30 p-3 text-center text-xs text-amber-200">
+                  Verifying answers and updating Accuracy-Based & MindGate
+                  leaderboards...
+                </div>
+              )}
+
+              {rankingError && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <span>{rankingError}</span>
+                </div>
+              )}
+
+              {!difficultyPersisted && !rankingError && (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    Overall stats saved, but Appwrite <code>USER_STATS</code>{" "}
+                    needs the 6 optional per-difficulty columns to persist
+                    Easy/Medium/Hard breakdowns.
+                  </span>
+                </div>
+              )}
+
+              {rankingSummary &&
+                (rankingSummary.ignoredUnanswered > 0 ||
+                  rankingSummary.ignoredDuplicates > 0 ||
+                  rankingSummary.ignoredInvalid > 0) && (
+                  <p className="text-xs text-center text-gray-400">
+                    Ranking excluded: {rankingSummary.ignoredUnanswered}{" "}
+                    unanswered, {rankingSummary.ignoredDuplicates} duplicate,{" "}
+                    {rankingSummary.ignoredInvalid} invalid.
+                  </p>
+                )}
+
+              {(accuracyStats || mindGateStats) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left">
+                  {accuracyStats && (
+                    <div className="rounded-lg border border-blue-500/30 bg-blue-950/20 p-4 space-y-2">
+                      <div className="flex items-center gap-2 text-sm font-medium text-blue-200">
+                        <Target className="h-4 w-4 text-blue-400" />
+                        Accuracy-Based Ranking
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 text-xs pt-1">
+                        <div>
+                          <p className="text-gray-400">Rank</p>
+                          <p className="text-lg font-bold text-blue-300">
+                            {accuracyStats.rank !== null
+                              ? `#${accuracyStats.rank}`
+                              : "—"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-gray-400">Overall Accuracy</p>
+                          <p className="text-lg font-bold text-white">
+                            {accuracyStats.formattedAccuracy}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-gray-400">Correct</p>
+                          <p className="font-semibold text-gray-200">
+                            {accuracyStats.totalCorrect}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-gray-400">Total Attempts</p>
+                          <p className="font-semibold text-gray-200">
+                            {accuracyStats.totalValidAttempts}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {mindGateStats && (
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-2 text-sm font-medium text-amber-200">
+                          <Sparkles className="h-4 w-4 text-amber-400" />
+                          MindGate Ranking
+                        </span>
+                        <Badge
+                          className={
+                            mindGateStats.qualified
+                              ? "bg-emerald-500/20 text-emerald-200 text-[10px]"
+                              : "bg-amber-500/20 text-amber-200 text-[10px]"
+                          }
+                        >
+                          {mindGateStats.qualified
+                            ? "Qualified"
+                            : "Not Qualified"}
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-2 gap-3 text-xs pt-1">
+                        <div>
+                          <p className="text-gray-400">MindGate Rank</p>
+                          <p className="text-lg font-bold text-amber-300">
+                            {mindGateStats.qualified &&
+                              mindGateStats.mindGateRank
+                              ? `#${mindGateStats.mindGateRank}`
+                              : "Unranked"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-gray-400">Score</p>
+                          <p className="text-lg font-bold text-white">
+                            {mindGateStats.formattedMindGateScore}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-1 text-[11px] text-center">
+                        <div className="rounded bg-gray-900/70 p-1.5">
+                          <span className="text-emerald-300">E: </span>
+                          {mindGateStats.easy.formattedAccuracy}
+                        </div>
+                        <div className="rounded bg-gray-900/70 p-1.5">
+                          <span className="text-yellow-300">M: </span>
+                          {mindGateStats.medium.formattedAccuracy}
+                        </div>
+                        <div className="rounded bg-gray-900/70 p-1.5">
+                          <span className="text-red-300">H: </span>
+                          {mindGateStats.hard.formattedAccuracy}
+                        </div>
+                      </div>
+                      {!mindGateStats.qualified && (
+                        <div className="pt-1 space-y-1">
+                          <Progress
+                            value={
+                              (mindGateStats.totalValidAttempts /
+                                Math.max(1, mindGateStats.minValidAttempts)) *
+                              100
+                            }
+                            className="h-1.5 bg-gray-800"
+                          />
+                          <p className="text-[11px] text-gray-300">
+                            {mindGateStats.attemptsRemaining} more valid{" "}
+                            {mindGateStats.attemptsRemaining === 1
+                              ? "attempt"
+                              : "attempts"}{" "}
+                            to qualify ({mindGateStats.totalValidAttempts}/
+                            {mindGateStats.minValidAttempts})
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Compact per-question breakdown with inline Explain button */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="font-medium text-white">
@@ -551,7 +995,8 @@ export default function QuizPageInner() {
                   const userAnswerIndex = answers[index];
                   const isAnswered = userAnswerIndex !== undefined;
                   const isCorrect = isAnswered && userAnswerIndex === q.correct;
-                  const isSkipped = !isAnswered && Boolean(skippedQuestions[index]);
+                  const isSkipped =
+                    !isAnswered && Boolean(skippedQuestions[index]);
                   const isExpanded = Boolean(expandedExplanations[index]);
                   const cleanSvg = sanitizeSvg(q.diagramSvg);
                   const isImageBased = Boolean(
@@ -560,10 +1005,9 @@ export default function QuizPageInner() {
 
                   return (
                     <div
-                      key={index}
+                      key={q.questionId ?? index}
                       className="rounded-lg border border-gray-700 bg-gray-900/50 overflow-hidden"
                     >
-                      {/* Compact single-row summary */}
                       <div className="flex items-center justify-between gap-2 px-3 py-2.5">
                         <div className="flex items-center gap-2 min-w-0">
                           {isCorrect ? (
@@ -574,7 +1018,10 @@ export default function QuizPageInner() {
                             <SkipForward className="h-4 w-4 text-gray-400 shrink-0" />
                           )}
                           <span className="text-sm text-gray-200 truncate">
-                            Q{index + 1}. {q.topic}
+                            Q{index + 1}. {q.topic}{" "}
+                            <span className="text-xs text-gray-400">
+                              ({q.difficulty})
+                            </span>
                           </span>
                           {isImageBased && (
                             <Badge className="hidden sm:inline-flex px-1.5 py-0 text-[10px] border border-blue-500/40 bg-blue-600/20 text-blue-200">
@@ -585,21 +1032,20 @@ export default function QuizPageInner() {
 
                         <div className="flex items-center gap-2 shrink-0">
                           <Badge
-                            className={`text-[10px] px-2 py-0.5 ${
-                              isCorrect
+                            className={`text-[10px] px-2 py-0.5 ${isCorrect
                                 ? "bg-green-600/20 text-green-300 border border-green-500/40"
                                 : isAnswered
-                                ? "bg-red-600/20 text-red-300 border border-red-500/40"
-                                : "bg-gray-700 text-gray-300 border border-gray-600"
-                            }`}
+                                  ? "bg-red-600/20 text-red-300 border border-red-500/40"
+                                  : "bg-gray-700 text-gray-300 border border-gray-600"
+                              }`}
                           >
                             {isCorrect
                               ? "Correct"
                               : isAnswered
-                              ? "Incorrect"
-                              : isSkipped
-                              ? "Skipped"
-                              : "Not Attempted"}
+                                ? "Incorrect"
+                                : isSkipped
+                                  ? "Skipped"
+                                  : "Not Attempted"}
                           </Badge>
 
                           <Button
@@ -615,30 +1061,30 @@ export default function QuizPageInner() {
                         </div>
                       </div>
 
-                      {/* Individually expanded explanation directly below this question row */}
                       {isExpanded && (
                         <div className="border-t border-gray-700 bg-gray-950/60 p-3.5 space-y-3 text-left">
                           <p className="text-sm font-medium text-white leading-relaxed">
-                            {q.question}
+                            <MathText text={q.question} />
                           </p>
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
                             <div
-                              className={`rounded-md border p-2 ${
-                                isCorrect
+                              className={`rounded-md border p-2 ${isCorrect
                                   ? "border-green-500/40 bg-green-600/10 text-green-200"
                                   : isAnswered
-                                  ? "border-red-500/40 bg-red-600/10 text-red-200"
-                                  : "border-gray-700 bg-gray-800/60 text-gray-300"
-                              }`}
+                                    ? "border-red-500/40 bg-red-600/10 text-red-200"
+                                    : "border-gray-700 bg-gray-800/60 text-gray-300"
+                                }`}
                             >
                               <p className="opacity-75 mb-0.5">Your Answer</p>
                               <p className="font-medium">
-                                {isAnswered
-                                  ? q.options[userAnswerIndex]
-                                  : isSkipped
-                                  ? "Skipped"
-                                  : "Not attempted"}
+                                {isAnswered ? (
+                                  <MathText text={q.options[userAnswerIndex]} />
+                                ) : isSkipped ? (
+                                  "Skipped"
+                                ) : (
+                                  "Not attempted"
+                                )}
                               </p>
                             </div>
                             <div className="rounded-md border border-green-500/40 bg-green-600/10 p-2 text-green-200">
@@ -646,7 +1092,7 @@ export default function QuizPageInner() {
                                 Correct Answer
                               </p>
                               <p className="font-medium">
-                                {q.options[q.correct]}
+                                <MathText text={q.options[q.correct]} />
                               </p>
                             </div>
                           </div>
@@ -672,9 +1118,8 @@ export default function QuizPageInner() {
                                 <div className="flex justify-center">
                                   <img
                                     src={q.imageUrl}
-                                    alt={`Reference diagram for question ${
-                                      index + 1
-                                    }`}
+                                    alt={`Reference diagram for question ${index + 1
+                                      }`}
                                     className="max-h-56 rounded object-contain bg-white/95 p-1.5 cursor-zoom-in"
                                     onClick={() => setResultZoomQuestion(q)}
                                   />
@@ -701,7 +1146,7 @@ export default function QuizPageInner() {
                                     : "Explanation:"}
                                 </p>
                                 <p className="text-sm text-amber-100 leading-relaxed">
-                                  {q.explanation}
+                                  <MathText text={q.explanation} />
                                 </p>
                               </div>
                             </div>
@@ -714,7 +1159,16 @@ export default function QuizPageInner() {
               </div>
 
               <div className="flex flex-wrap gap-3 pt-2">
-                <Link href="/practice" className="flex-1 min-w-[140px]">
+                <Link href="/leaderboard" className="flex-1 min-w-[130px]">
+                  <Button
+                    variant="outline"
+                    className="w-full bg-gray-700 border-amber-500/40 text-amber-200 hover:bg-gray-600"
+                  >
+                    <Trophy className="mr-2 h-4 w-4" />
+                    Leaderboards
+                  </Button>
+                </Link>
+                <Link href="/practice" className="flex-1 min-w-[130px]">
                   <Button
                     variant="outline"
                     className="w-full bg-gray-600 border-gray-600 text-white"
@@ -722,7 +1176,7 @@ export default function QuizPageInner() {
                     Practice Again
                   </Button>
                 </Link>
-                <Link href="/past-tests" className="flex-1 min-w-[140px]">
+                <Link href="/past-tests" className="flex-1 min-w-[130px]">
                   <Button
                     variant="outline"
                     className="w-full bg-gray-700 border-amber-500/40 text-amber-300 hover:bg-gray-600 hover:text-amber-200"
@@ -731,24 +1185,24 @@ export default function QuizPageInner() {
                     Past Tests
                   </Button>
                 </Link>
-                <Link href="/dashboard" className="flex-1 min-w-[140px]">
+                <Link href="/dashboard" className="flex-1 min-w-[130px]">
                   <Button className="w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white border-0">
-                    Back to Dashboard
+                    Dashboard
                   </Button>
                 </Link>
               </div>
               {attemptSaveState === "saving" && (
-                <p className="text-xs text-gray-400">
-                  Saving test attempt & solutions...
+                <p className="text-xs text-gray-400 text-center">
+                  Saving test attempt &amp; solutions...
                 </p>
               )}
               {attemptSaveState === "saved" && (
-                <p className="text-xs text-green-400">
+                <p className="text-xs text-green-400 text-center">
                   Attempt and solutions saved to Past Tests.
                 </p>
               )}
               {attemptSaveState === "error" && (
-                <p className="text-xs text-red-400">
+                <p className="text-xs text-red-400 text-center">
                   Could not save this attempt to Past Tests.
                 </p>
               )}
@@ -756,7 +1210,6 @@ export default function QuizPageInner() {
           </Card>
         </div>
 
-        {/* Fullscreen Diagram / Image Zoom Modal for Result Explanations */}
         {resultZoomQuestion &&
           (resultZoomQuestion.imageUrl || resultZoomQuestion.diagramSvg) && (
             <div
@@ -827,19 +1280,70 @@ export default function QuizPageInner() {
             </div>
           </div>
 
-          <div className="flex flex-col border border-amber-500 p-2 rounded-lg items-center gap-4">
-            <div className="flex items-center gap-2 text-sm">
-              <Clock className="h-6 w-6 text-amber-400" />
-              <Stopwatch
-                initialTime={quizQuestions.length * 2 * 60}
-                isRunning={!showResult}
-                onTimeUp={() => finishQuiz()}
-              />
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-col border border-amber-500 p-2 rounded-lg items-center gap-2">
+              <div className="flex items-center gap-2 text-sm">
+                <Clock className="h-5 w-5 text-amber-400" />
+                <Stopwatch
+                  key={timerKey}
+                  initialTime={
+                    initialTimerSeconds ?? quizQuestions.length * 2 * 60
+                  }
+                  isRunning={!showResult && !isPaused}
+                  onTick={(t) => {
+                    timeLeftRef.current = t;
+                    setTimeLeft(t);
+                  }}
+                  onTimeUp={() => finishQuiz()}
+                />
+              </div>
+              <Badge className="text-xs font-bold text-amber-500">
+                Attempted: {answeredCount}/{quizQuestions.length}
+                {skippedCount > 0 ? ` • Skipped: ${skippedCount}` : ""}
+              </Badge>
             </div>
-            <Badge className="text-sm font-bold text-amber-500">
-              Attempted: {answeredCount}/{quizQuestions.length}
-              {skippedCount > 0 ? ` • Skipped: ${skippedCount}` : ""}
-            </Badge>
+
+            <div className="flex flex-col gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsPaused((prev) => !prev)}
+                className="bg-gray-800 border-amber-500/50 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
+              >
+                {isPaused ? (
+                  <>
+                    <Play className="h-4 w-4 mr-1.5" />
+                    Resume
+                  </>
+                ) : (
+                  <>
+                    <Pause className="h-4 w-4 mr-1.5" />
+                    Pause
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={savingDraft}
+                onClick={handleSaveAndExit}
+                className="bg-gray-800 border-gray-600 text-gray-200 hover:bg-gray-700 hover:text-white"
+              >
+                {savingDraft ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <LogOut className="h-4 w-4 mr-1.5" />
+                    Pause &amp; Exit
+                  </>
+                )}
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -848,184 +1352,404 @@ export default function QuizPageInner() {
           <Progress value={progress} className="h-2 bg-gray-700" />
         </div>
 
-        {/* Question Card */}
-        <Card className="mb-6 bg-gradient-to-br from-gray-800 to-gray-900 border-gray-700 shadow-xl">
-          <CardHeader>
-            <CardTitle className="text-lg leading-relaxed text-white">
-              <div className="flex items-start gap-4">
-                <Badge className="bg-gradient-to-r p-2 from-amber-400 to-amber-600 text-white border-0">
-                  {question.topic}
-                </Badge>
-                <Badge
-                  className={`p-2 border-0 text-white ${
-                    question.difficulty === "Easy"
-                      ? "bg-gradient-to-r from-green-400 to-green-600"
-                      : question.difficulty === "Medium"
-                      ? "bg-gradient-to-r from-yellow-400 to-yellow-600"
-                      : "bg-gradient-to-r from-red-400 to-red-600"
-                  }`}
+        {/* Question Card with Pause Overlay */}
+        <div className="relative mb-6">
+          {isPaused && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-xl border border-amber-500/40 bg-gray-950/75 backdrop-blur-md p-6 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-500/20 border border-amber-500/40">
+                <Pause className="h-7 w-7 text-amber-400" />
+              </div>
+              <div>
+                <h2 className="text-xl font-bold text-white">
+                  Test Paused — Resume when ready
+                </h2>
+                <p className="text-sm text-gray-300 mt-1">
+                  The timer is stopped and this question is hidden until you
+                  resume.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <Button
+                  type="button"
+                  onClick={() => setIsPaused(false)}
+                  className="bg-gradient-to-r from-amber-400 to-amber-600 text-white"
                 >
-                  {question.difficulty}
-                </Badge>
-                {(question.imageUrl ||
-                  question.diagramSvg ||
-                  question.requiresDiagram) && (
-                  <Badge className="p-2 border border-blue-500/40 bg-blue-600/20 text-blue-200">
-                    Image-Based
-                  </Badge>
-                )}
-              </div>
-              <hr className="border-gray-600 my-4" />
-              {question.question}
-            </CardTitle>
-
-            {/* Diagram / Image Block (Priority: existing imageUrl > existing diagramSvg > on-demand button) */}
-            {question.imageUrl ? (
-              <div className="mt-4 p-3 rounded-lg bg-gray-900/80 border border-gray-700">
-                <div className="flex justify-end mb-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDiagramZoomOpen(true)}
-                    className="h-7 px-2 text-xs text-gray-300 hover:text-white"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5 mr-1" />
-                    Expand
-                  </Button>
-                </div>
-                <div className="flex justify-center">
-                  <img
-                    src={question.imageUrl}
-                    alt={`Diagram for ${question.topic} question`}
-                    className="max-h-72 rounded object-contain bg-white/95 p-2 cursor-zoom-in"
-                    onClick={() => setDiagramZoomOpen(true)}
-                  />
-                </div>
-              </div>
-            ) : question.diagramSvg && sanitizeSvg(question.diagramSvg) ? (
-              <div className="mt-4 p-3 rounded-lg bg-gray-900/80 border border-gray-700">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-xs text-gray-400">Reference Diagram</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setDiagramZoomOpen(true)}
-                    className="h-7 px-2 text-xs text-gray-300 hover:text-white"
-                  >
-                    <Maximize2 className="h-3.5 w-3.5 mr-1" />
-                    Expand
-                  </Button>
-                </div>
-                <div
-                  className="w-full max-w-2xl mx-auto cursor-zoom-in [&_svg]:w-full [&_svg]:h-auto"
-                  onClick={() => setDiagramZoomOpen(true)}
-                  dangerouslySetInnerHTML={{
-                    __html: sanitizeSvg(question.diagramSvg) || "",
-                  }}
-                />
-              </div>
-            ) : question.requiresDiagram === true ||
-              question.allowDiagramGen === true ? (
-              <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-dashed border-amber-500/40 bg-amber-500/10 px-3 py-2">
-                <span className="text-xs text-amber-200">
-                  This is an image-based question, but its diagram is not loaded
-                  yet. Generate the required diagram below.
-                </span>
+                  <Play className="h-4 w-4 mr-1.5" />
+                  Resume Test
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
-                  disabled={generatingDiagram}
-                  onClick={handleGenerateDiagram}
-                  className="shrink-0 bg-gray-800 border-amber-500/40 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
+                  disabled={savingDraft}
+                  onClick={handleSaveAndExit}
+                  className="bg-gray-800 border-gray-600 text-gray-200 hover:bg-gray-700 hover:text-white"
                 >
-                  {generatingDiagram ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                      Generating...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5 mr-1.5" />
-                      Generate Diagram (AI)
-                    </>
-                  )}
+                  <LogOut className="h-4 w-4 mr-1.5" />
+                  Pause &amp; Exit
                 </Button>
               </div>
-            ) : null}
-          </CardHeader>
-          <CardContent>
-            <RadioGroup
-              value={selectedAnswer}
-              onValueChange={handleSelectAnswer}
-            >
-              <div className="space-y-3">
-                {question.options.map((option, index) => {
-                  const isSelected = selectedAnswer === index.toString();
+            </div>
+          )}
 
-                  const bgClass = isSelected
-                    ? "bg-amber-400/20 border-amber-500/50"
-                    : "bg-gray-700/50 border-gray-600";
-
-                  return (
-                    <div
-                      key={index}
-                      className={`flex items-center space-x-3 p-3 rounded-lg border ${bgClass}`}
+          <Card
+            className={`bg-gradient-to-br from-gray-800 to-gray-900 border-gray-700 shadow-xl transition ${isPaused ? "blur-md select-none pointer-events-none" : ""
+              }`}
+          >
+            <CardHeader>
+              <CardTitle className="text-lg leading-relaxed text-white">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Badge className="bg-gradient-to-r p-2 from-amber-400 to-amber-600 text-white border-0">
+                      {question.topic}
+                    </Badge>
+                    <Badge
+                      className={`p-2 border-0 text-white ${question.difficulty === "Easy"
+                          ? "bg-gradient-to-r from-green-400 to-green-600"
+                          : question.difficulty === "Medium"
+                            ? "bg-gradient-to-r from-yellow-400 to-yellow-600"
+                            : "bg-gradient-to-r from-red-400 to-red-600"
+                        }`}
                     >
-                      <RadioGroupItem
-                        value={index.toString()}
-                        id={`option-${index}`}
-                        className="text-white"
-                      />
-                      <Label
-                        htmlFor={`option-${index}`}
-                        className="flex-1 text-white cursor-pointer"
+                      {question.difficulty}
+                    </Badge>
+                    {(question.imageUrl ||
+                      question.diagramSvg ||
+                      question.requiresDiagram) && (
+                        <Badge className="p-2 border border-blue-500/40 bg-blue-600/20 text-blue-200">
+                          Image-Based
+                        </Badge>
+                      )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleToggleMarkForReview}
+                    className={
+                      isCurrentMarked
+                        ? "bg-purple-600/25 border-purple-400 text-purple-200 hover:bg-purple-600/35"
+                        : "bg-gray-800 border-gray-600 text-gray-300 hover:bg-gray-700 hover:text-white"
+                    }
+                  >
+                    <Bookmark
+                      className={`h-4 w-4 mr-1.5 ${isCurrentMarked ? "fill-purple-300 text-purple-300" : ""
+                        }`}
+                    />
+                    {isCurrentMarked ? "Marked for Later" : "Mark for Later"}
+                  </Button>
+                </div>
+                <hr className="border-gray-600 my-4" />
+                <MathText text={question.question} />
+              </CardTitle>
+
+              {question.imageUrl ? (
+                <div className="mt-4 p-3 rounded-lg bg-gray-900/80 border border-gray-700">
+                  <div className="flex justify-end mb-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDiagramZoomOpen(true)}
+                      className="h-7 px-2 text-xs text-gray-300 hover:text-white"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5 mr-1" />
+                      Expand
+                    </Button>
+                  </div>
+                  <div className="flex justify-center">
+                    <img
+                      src={question.imageUrl}
+                      alt={`Diagram for ${question.topic} question`}
+                      className="max-h-72 rounded object-contain bg-white/95 p-2 cursor-zoom-in"
+                      onClick={() => setDiagramZoomOpen(true)}
+                    />
+                  </div>
+                </div>
+              ) : question.diagramSvg && sanitizeSvg(question.diagramSvg) ? (
+                <div className="mt-4 p-3 rounded-lg bg-gray-900/80 border border-gray-700">
+                  <div className="flex justify-between items-center mb-2">
+                    <span className="text-xs text-gray-400">
+                      Reference Diagram
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setDiagramZoomOpen(true)}
+                      className="h-7 px-2 text-xs text-gray-300 hover:text-white"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5 mr-1" />
+                      Expand
+                    </Button>
+                  </div>
+                  <div
+                    className="w-full max-w-2xl mx-auto cursor-zoom-in [&_svg]:w-full [&_svg]:h-auto"
+                    onClick={() => setDiagramZoomOpen(true)}
+                    dangerouslySetInnerHTML={{
+                      __html: sanitizeSvg(question.diagramSvg) || "",
+                    }}
+                  />
+                </div>
+              ) : question.requiresDiagram === true ||
+                question.allowDiagramGen === true ? (
+                <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-dashed border-amber-500/40 bg-amber-500/10 px-3 py-2">
+                  <span className="text-xs text-amber-200">
+                    This is an image-based question, but its diagram is not
+                    loaded yet. Generate the required diagram below.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={generatingDiagram}
+                    onClick={handleGenerateDiagram}
+                    className="shrink-0 bg-gray-800 border-amber-500/40 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
+                  >
+                    {generatingDiagram ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                        Generate Diagram (AI)
+                      </>
+                    )}
+                  </Button>
+                </div>
+              ) : null}
+            </CardHeader>
+            <CardContent>
+              <RadioGroup
+                value={selectedAnswer}
+                onValueChange={handleSelectAnswer}
+              >
+                <div className="space-y-3">
+                  {question.options.map((option, index) => {
+                    const isSelected = selectedAnswer === index.toString();
+                    const bgClass = isSelected
+                      ? "bg-amber-400/20 border-amber-500/50"
+                      : "bg-gray-700/50 border-gray-600";
+
+                    return (
+                      <div
+                        key={index}
+                        className={`flex items-center space-x-3 p-3 rounded-lg border ${bgClass}`}
                       >
-                        {option}
-                      </Label>
-                    </div>
-                  );
-                })}
-              </div>
-            </RadioGroup>
-          </CardContent>
-        </Card>
+                        <RadioGroupItem
+                          value={index.toString()}
+                          id={`option-${index}`}
+                          className="text-white"
+                        />
+                        <Label
+                          htmlFor={`option-${index}`}
+                          className="flex-1 text-white cursor-pointer"
+                        >
+                          <MathText text={option} />
+                        </Label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </RadioGroup>
+            </CardContent>
+          </Card>
+        </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-between gap-3">
-          <Button
-            variant="outline"
-            disabled={currentQuestion === 0}
-            onClick={handlePrevious}
-            className="bg-gray-700 border-gray-600 text-white hover:bg-gray-600"
-          >
-            Previous
-          </Button>
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
             <Button
-              type="button"
               variant="outline"
-              onClick={handleSkip}
-              className="bg-gray-800 border-gray-600 text-gray-200 hover:bg-gray-700 hover:text-white"
+              disabled={currentQuestion === 0 || isPaused}
+              onClick={handlePrevious}
+              className="bg-gray-700 border-gray-600 text-white hover:bg-gray-600"
             >
-              <SkipForward className="h-4 w-4 mr-1.5" />
-              Skip
+              Previous
             </Button>
+            {!isLastQuestion && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPaused}
+                onClick={() => setShowOverviewModal(true)}
+                className="bg-gray-800 border-blue-500/40 text-blue-300 hover:bg-gray-700 hover:text-blue-200"
+              >
+                <LayoutGrid className="h-4 w-4 mr-1.5" />
+                Overview
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            {isLastQuestion ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPaused}
+                onClick={() => setShowOverviewModal(true)}
+                className="bg-gray-800 border-blue-500/50 text-blue-200 hover:bg-gray-700 hover:text-white"
+              >
+                <LayoutGrid className="h-4 w-4 mr-1.5" />
+                Check Overview
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPaused}
+                onClick={handleSkip}
+                className="bg-gray-800 border-gray-600 text-gray-200 hover:bg-gray-700 hover:text-white"
+              >
+                <SkipForward className="h-4 w-4 mr-1.5" />
+                Skip
+              </Button>
+            )}
             <Button
+              disabled={isPaused}
               onClick={handleNext}
               className="bg-gradient-to-r from-amber-400 to-amber-600 text-white"
             >
-              {currentQuestion === quizQuestions.length - 1
-                ? "Submit & Finish Quiz"
-                : "Next Question"}
+              {isLastQuestion ? "Submit & Finish Quiz" : "Next Question"}
             </Button>
           </div>
         </div>
       </div>
 
-      {/* Fullscreen Diagram / Image Zoom Modal */}
+      {/* Test Overview / GATE Question Palette Modal */}
+      {showOverviewModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setShowOverviewModal(false)}
+        >
+          <div
+            className="relative w-full max-w-2xl rounded-xl border border-gray-700 bg-gray-900 p-5 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-bold text-white">
+                  <LayoutGrid className="h-5 w-5 text-amber-400" />
+                  Test Overview (Before Submit)
+                </h2>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Click any question number below to review or change your
+                  answer before submitting.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => setShowOverviewModal(false)}
+                className="text-gray-300 hover:text-white"
+                aria-label="Close test overview"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+              <div className="rounded-lg border border-green-500/40 bg-green-600/15 p-2.5">
+                <p className="text-xl font-bold text-green-300">
+                  {answeredCount}
+                </p>
+                <p className="text-[11px] text-green-200/80">Attempted</p>
+              </div>
+              <div className="rounded-lg border border-amber-500/40 bg-amber-600/15 p-2.5">
+                <p className="text-xl font-bold text-amber-300">
+                  {skippedCount}
+                </p>
+                <p className="text-[11px] text-amber-200/80">Skipped</p>
+              </div>
+              <div className="rounded-lg border border-purple-500/40 bg-purple-600/15 p-2.5">
+                <p className="text-xl font-bold text-purple-300">
+                  {markedCount}
+                </p>
+                <p className="text-[11px] text-purple-200/80">
+                  Marked for Later
+                </p>
+              </div>
+              <div className="rounded-lg border border-gray-600 bg-gray-800/70 p-2.5">
+                <p className="text-xl font-bold text-gray-200">
+                  {notAttemptedOverviewCount}
+                </p>
+                <p className="text-[11px] text-gray-400">Not Attempted</p>
+              </div>
+            </div>
+
+            <div className="max-h-60 overflow-y-auto pr-1">
+              <div className="grid grid-cols-5 sm:grid-cols-8 gap-2">
+                {quizQuestions.map((q, idx) => {
+                  const isAnswered = answers[idx] !== undefined;
+                  const isSkipped =
+                    !isAnswered && Boolean(skippedQuestions[idx]);
+                  const isMarked = Boolean(markedForReview[idx]);
+                  const isCurrent = idx === currentQuestion;
+
+                  let tileClass =
+                    "bg-gray-800 border-gray-600 text-gray-300 hover:bg-gray-700";
+                  if (isAnswered && isMarked) {
+                    tileClass =
+                      "bg-green-600/30 border-purple-400 text-white hover:bg-green-600/40";
+                  } else if (isAnswered) {
+                    tileClass =
+                      "bg-green-600/25 border-green-500/60 text-green-200 hover:bg-green-600/35";
+                  } else if (isMarked) {
+                    tileClass =
+                      "bg-purple-600/25 border-purple-400 text-purple-200 hover:bg-purple-600/35";
+                  } else if (isSkipped) {
+                    tileClass =
+                      "bg-amber-600/25 border-amber-500/60 text-amber-200 hover:bg-amber-600/35";
+                  }
+
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        goToQuestion(idx);
+                        setShowOverviewModal(false);
+                      }}
+                      title={`Q${idx + 1}: ${q.topic}${isMarked ? " (Marked for Later)" : ""
+                        }`}
+                      className={`relative flex items-center justify-center h-10 rounded-lg border text-xs font-bold transition ${tileClass} ${isCurrent
+                          ? "ring-2 ring-amber-400 ring-offset-1 ring-offset-gray-900"
+                          : ""
+                        }`}
+                    >
+                      {idx + 1}
+                      {isMarked && (
+                        <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-purple-400 border border-gray-900" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-800">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowOverviewModal(false)}
+                className="bg-gray-800 border-gray-600 text-gray-200 hover:bg-gray-700 hover:text-white"
+              >
+                Continue Test
+              </Button>
+              <Button
+                type="button"
+                onClick={() => finishQuiz()}
+                className="bg-gradient-to-r from-amber-400 to-amber-600 text-white"
+              >
+                Submit &amp; Finish Quiz
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {diagramZoomOpen && (question.imageUrl || question.diagramSvg) && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"

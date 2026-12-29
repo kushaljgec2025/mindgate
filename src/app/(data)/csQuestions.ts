@@ -386,11 +386,16 @@ export const csGateQuestions: Question[] = [
     topic: "Algorithms",
     difficulty: "Hard",
     question:
-      "What is the solution to the recurrence relation T(n) = 2T(n/2) + n log n?",
-    options: ["Θ(n log n)", "Θ(n log² n)", "Θ(n²)", "Θ(n² log n)"],
+      "What is the solution to the recurrence relation $$T(n) = 2T\\left(\\frac{n}{2}\\right) + n\\log n$$",
+    options: [
+      "$\\Theta(n \\log n)$",
+      "$\\Theta(n \\log^2 n)$",
+      "$\\Theta(n^2)$",
+      "$\\Theta(n^2 \\log n)$",
+    ],
     correct: 1,
     explanation:
-      "By the Master Theorem (Case 2 extension), a = 2, b = 2 so n^(log_b a) = n. Since f(n) = Θ(n log^1 n), T(n) = Θ(n log^(1+1) n) = Θ(n log² n).",
+      "By the Master Theorem (Case 2 extension), $a = 2$ and $b = 2$, so $n^{\\log_b a} = n$. Since $f(n) = \\Theta(n \\log^1 n)$, we get $$T(n) = \\Theta(n \\log^{1+1} n) = \\Theta(n \\log^2 n).$$",
   },
   {
     id: "cs-dbms-1",
@@ -482,22 +487,23 @@ export const csGateQuestions: Question[] = [
     topic: "Linear Algebra",
     difficulty: "Medium",
     question:
-      "If A is a 3×3 matrix with eigenvalues 2, 3, and 5, what is the determinant of A?",
-    options: ["10", "15", "30", "60"],
+      "If $A$ is a $3 \\times 3$ matrix with eigenvalues $2$, $3$, and $5$, what is $\\det(A)$?",
+    options: ["$10$", "$15$", "$30$", "$60$"],
     correct: 2,
     explanation:
-      "The determinant of a square matrix equals the product of its eigenvalues: det(A) = 2 × 3 × 5 = 30.",
+      "The determinant of a square matrix equals the product of its eigenvalues: $$\\det(A) = 2 \\times 3 \\times 5 = 30.$$",
   },
   {
     id: "cs-calc-1",
     stream: "Computer Science",
     topic: "Calculus",
     difficulty: "Easy",
-    question: "What is the value of lim (x → 0) [sin(3x) / x]?",
-    options: ["0", "1", "3", "Does not exist"],
+    question:
+      "What is the value of $\\lim_{x \\to 0} \\frac{\\sin(3x)}{x}$?",
+    options: ["$0$", "$1$", "$3$", "Does not exist"],
     correct: 2,
     explanation:
-      "Rewrite as 3 · [sin(3x) / (3x)]. Using the standard limit lim (u → 0) sin(u)/u = 1, the limit evaluates to 3.",
+      "Rewrite as $$3 \\cdot \\frac{\\sin(3x)}{3x}.$$ Using the standard limit $\\lim_{u \\to 0} \\frac{\\sin u}{u} = 1$, the limit evaluates to $3$.",
   },
   {
     id: "cs-prob-1",

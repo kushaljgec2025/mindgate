@@ -259,4 +259,81 @@ export const ceGateQuestions: Question[] = [
     explanation:
       "Under Greenshields' linear speed-density relation, maximum flow qmax = (vf·kj)/4 occurs at k = kj/2 and v = vf/2.",
   },
+  {
+    id: "ce-wre-2",
+    stream: "Civil Engineering",
+    topic: "Water Resources Engineering",
+    difficulty: "Easy",
+    question:
+      "In Manning's formula for uniform open-channel flow, mean velocity V is proportional to which power of hydraulic radius R?",
+    options: ["R^(1/2)", "R^(2/3)", "R^(3/2)", "R²"],
+    correct: 1,
+    explanation:
+      "Manning's equation is V = (1/n) · R^(2/3) · S^(1/2) in SI units.",
+  },
+  {
+    id: "ce-sv-2",
+    stream: "Civil Engineering",
+    topic: "Surveying",
+    difficulty: "Easy",
+    question:
+      "If the fore bearing of a survey line AB is 45°, what is its back bearing?",
+    options: ["135°", "225°", "315°", "45°"],
+    correct: 1,
+    explanation:
+      "Back Bearing = Fore Bearing ± 180°. Since FB = 45° < 180°, BB = 45° + 180° = 225°.",
+  },
+  {
+    id: "ce-em-2",
+    stream: "Civil Engineering",
+    topic: "Engineering Mechanics",
+    difficulty: "Easy",
+    question:
+      "What is the centroidal moment of inertia Ixx of a solid rectangular cross-section of width b and depth d about its horizontal centroidal axis?",
+    options: ["b d³ / 3", "b d³ / 12", "b³ d / 12", "b d² / 6"],
+    correct: 1,
+    explanation:
+      "For a rectangle of width b and depth d, Ixx about the centroidal axis is bd³ / 12.",
+  },
+  {
+    id: "ce-se-3",
+    stream: "Civil Engineering",
+    topic: "Structural Engineering",
+    difficulty: "Medium",
+    question:
+      "In Limit State Design of reinforced concrete (IS 456), what is the partial safety factor for steel reinforcement (γm)?",
+    options: ["1.00", "1.15", "1.50", "1.75"],
+    correct: 1,
+    explanation:
+      "As per IS 456:2000, the partial safety factor is 1.50 for concrete and 1.15 for reinforcing steel.",
+  },
+  {
+    id: "ce-gt-3",
+    stream: "Civil Engineering",
+    topic: "Geotechnical Engineering",
+    difficulty: "Easy",
+    question:
+      "What is the relationship between porosity (n) and void ratio (e) of a soil mass?",
+    options: ["n = e / (1 − e)", "n = e / (1 + e)", "n = (1 + e) / e", "n = 1 / e"],
+    correct: 1,
+    explanation:
+      "Since n = Vv / (Vv + Vs) and e = Vv / Vs, dividing numerator and denominator by Vs yields n = e / (1 + e).",
+  },
+  {
+    id: "ce-math-2",
+    stream: "Civil Engineering",
+    topic: "Engineering Mathematics",
+    difficulty: "Medium",
+    question:
+      "For a 2×2 matrix A, the sum of its eigenvalues always equals the:",
+    options: [
+      "Determinant of A",
+      "Trace (sum of main diagonal elements) of A",
+      "Rank of A",
+      "Norm of A",
+    ],
+    correct: 1,
+    explanation:
+      "For any square matrix, the sum of eigenvalues equals the trace (sum of diagonal entries) and the product equals the determinant.",
+  },
 ];

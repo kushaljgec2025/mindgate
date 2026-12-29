@@ -12,6 +12,9 @@ const conf = {
   appwriteCollectionQuestions: (
     process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_QUESTIONS || ""
   ).trim(),
+  appwriteCollectionTestDetails: (
+    process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_TEST_DETAILS || ""
+  ).trim(),
   appwriteBucketDiagrams: (
     process.env.NEXT_PUBLIC_APPWRITE_BUCKET_DIAGRAMS ||
     process.env.NEXT_PUBLIC_APPWRITE_STORAGE_ID ||

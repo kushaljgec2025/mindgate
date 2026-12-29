@@ -1,18 +1,21 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-//Protected Routes
-// This middleware will protect all routes except that match the provided patterns
+
+// Protected Routes
+// This middleware will protect all routes that match the provided patterns
 const isPrivateRoute = createRouteMatcher([
   "/dashboard(.*)",
   "/practice(.*)",
   "/quiz(.*)",
   "/past-tests(.*)",
+  "/leaderboard(.*)",
   "/team-dashboard(.*)",
+  "/api/generate(.*)",
+  "/api/quiz(.*)",
+  "/api/leaderboard(.*)",
+  "/api/stats(.*)",
   "/api/team-overview(.*)",
   "/api/test-attempts(.*)",
 ]);
-
-// This middleware will run for all requests, protecting the specified routes
-// and allowing public access to others.
 
 export default clerkMiddleware(async (auth, req) => {
   if (isPrivateRoute(req)) {
@@ -20,7 +23,6 @@ export default clerkMiddleware(async (auth, req) => {
   }
 });
 
-// This configuration specifies which routes the middleware should run on.
 export const config = {
   matcher: [
     // Skip Next.js internals and all static files, unless found in search params

@@ -1,159 +1,270 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { sanitizeSvg } from "@/lib/sanitize-svg";
 
+type RawGeneratedQuestion = {
+  id?: number;
+  question?: string;
+  requiresDiagram?: boolean;
+  options?: string[];
+  correct?: number;
+  explanation?: string;
+  topic?: string;
+  difficulty?: string;
+};
+
+const MODEL_NAME = "gemini-2.5-flash";
+
+function getAIClient() {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY is missing in .env.local");
+  }
+  return new GoogleGenAI({ apiKey });
+}
+
+function isRetryableError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /429|500|502|503|504|rate|quota|overloaded|timeout|temporarily|ECONNRESET|fetch failed|Unexpected end|JSON/i.test(
+    msg,
+  );
+}
+
+async function sleep(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withRetry<T>(
+  operation: () => Promise<T>,
+  attempts = 3,
+  baseDelayMs = 800,
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts || !isRetryableError(error)) {
+        break;
+      }
+      await sleep(baseDelayMs * attempt);
+    }
+  }
+  throw lastError;
+}
+
+function safeParseJson<T>(rawText: string, expected: "array" | "object"): T {
+  let cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const startChar = expected === "array" ? "[" : "{";
+    const endChar = expected === "array" ? "]" : "}";
+    const start = cleaned.indexOf(startChar);
+    const end = cleaned.lastIndexOf(endChar);
+    if (start !== -1 && end !== -1 && end > start) {
+      cleaned = cleaned.slice(start, end + 1);
+      return JSON.parse(cleaned) as T;
+    }
+    throw new Error(`Invalid JSON ${expected} returned by Gemini`);
+  }
+}
+
+function normalizeDifficulty(value?: string): "Easy" | "Medium" | "Hard" {
+  if (value === "Easy" || value === "Medium" || value === "Hard") return value;
+  return "Medium";
+}
+
+/**
+ * Reliable two-phase GATE question generator:
+ *   Phase 1: Generate compact structured JSON questions (no giant SVGs inside
+ *            the batch response -> avoids JSON truncation & parse errors).
+ *   Phase 2: Generate inline SVG diagrams ONLY for questions flagged with
+ *            `requiresDiagram: true`, in small batches with retry isolation so
+ *            one failed diagram never breaks the whole quiz.
+ */
 export const generateAIQuestions = async (config: {
   stream: string;
   topics: string[];
   difficulty: string;
   questionCount: number;
 }) => {
-  const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-  });
-  console.log("KEY:", process.env.GEMINI_API_KEY);
-  const response = await ai.models.generateContent({
-    model: "gemini-3.5-flash-lite",
-    contents: `
-You are an expert in generating GATE exam preparation content. 
+  const ai = getAIClient();
+  const count = Math.min(Math.max(Math.trunc(config.questionCount || 5), 1), 25);
+  const topicList =
+    config.topics && config.topics.length > 0
+      ? config.topics.join(", ")
+      : config.stream;
 
-Generate ${config.questionCount
-      } high-quality multiple-choice questions based on **previous year GATE questions**. 
+  const rawQuestions = await withRetry(async () => {
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `
+You are an expert in generating GATE exam preparation content.
 
-Focus on the following parameters:
+Generate EXACTLY ${count} high-quality multiple-choice questions inspired by **previous year GATE questions**.
 
+Parameters:
 - **Stream:** ${config.stream}
-- **Topics:** ${config.topics.join(", ")}
+- **Topics:** ${topicList}
 - **Difficulty Level:** ${config.difficulty}
-- **Format:** Each question should include:
-  1. The question text
-  2. \`requiresDiagram\`: set to \`true\` **ONLY** if the question genuinely needs a visual diagram/image to be solved (like GATE image-based questions: logic circuits, BST/heaps, graphs, DFA/NFA automata, ER diagrams, deadlock RAG, CPU pipeline timing, op-amp/RLC/transformer circuits, beams/FBDs, P-V/T-S cycles, control block diagrams, bridges, etc.). Set to \`false\` for pure theory, formulas, definitions, or text/math-only questions.
-  3. \`diagramSvg\`:
-     - If \`requiresDiagram\` is \`true\`: provide a **clean, concise, self-contained inline SVG** matching the question (\`<svg viewBox="0 0 600 240" xmlns="http://www.w3.org/2000/svg">...</svg>\`, transparent background, dark-mode high-contrast strokes \`#e5e7eb\`, amber accents \`#f59e0b\`, blue accents \`#60a5fa\`, node fills \`#1f2937\`, readable \`sans-serif\` labels 12px–15px, NO \`<script>\`, NO \`<foreignObject>\`, NO external URLs, and do NOT spoil the final answer on the diagram). Make sure the question text refers to the diagram (e.g., "shown below").
-     - If \`requiresDiagram\` is \`false\`: set \`diagramSvg\` strictly to \`null\`. Do NOT generate a diagram when it is not needed.
-  4. Four options (clearly marked)
-  5. The correct answer index (0-based)
-  6. A clear and concise explanation
-  7. Topic and difficulty level
 
-Do NOT force diagrams onto every question — only include diagram-based questions where a diagram is naturally required for the selected topics (typically 20%–35% of questions for diagram-heavy topics, and fewer or 0 for pure theory/math topics).
+Format rules:
+      1. Each question must have exactly 4 distinct options.
+2. \`correct\` is the 0-based index (0, 1, 2, or 3).
+3. \`explanation\` must be clear, concise, and mathematically accurate.
+4. **LaTeX Math Formatting (IMPORTANT):**
+   - Write ALL mathematical expressions, equations, fractions, exponents, subscripts, integrals, summations, limits, matrices, sets, Big-O/Theta/Omega complexities, and Greek symbols using standard **LaTeX syntax** instead of plain English words.
+   - Use inline math delimiters \`$...$\` (e.g., \`$O(n \\log n)$\`, \`$T(n) = 2T(n/2) + n \\log n$\`, \`$\\frac{V_2}{V_1} = \\frac{N_2}{N_1}$\`, \`$\\nabla \\cdot B = 0$\`, \`$\\int_0^{\\pi} \\sin(x)\\,dx$\`, \`$R_{th}$\`, \`$\\Theta(n \\log^2 n)$\`).
+   - Use display math delimiters \`$$...$$\` for standalone multi-line or large equations when helpful.
+   - NEVER write math as plain English like "integral of sin x from 0 to pi" or "x squared over 2" — ALWAYS use LaTeX (\`$\\int_0^\\pi \\sin x\\,dx$\`, \`$\\frac{x^2}{2}$\`).
+   - Inside JSON strings, remember to properly escape backslashes (e.g., \`"\\\\frac{a}{b}"\`, \`"\\\\sqrt{x}"\`).
+5. \`requiresDiagram\`: set to \`true\` **ONLY** when the question genuinely needs a visual diagram/image to be solved (like GATE image-based questions: logic circuits, BST/heaps, graphs, DFA/NFA automata, ER diagrams, deadlock RAG, CPU pipeline timing, op-amp/RLC/transformer circuits, beams/FBDs, P-V/T-S cycles, control block diagrams, bridges, etc.). Set to \`false\` for pure theory, formulas, definitions, or text/math-only questions.
+6. Do NOT force diagrams onto every question — mark \`requiresDiagram: true\` only for ~20%–35% of questions in diagram-friendly topics (and 0 for pure theory/math topics).
+7. For any question with \`requiresDiagram: true\`, write the question so it naturally references a diagram (e.g., "shown below").
 
-Return the response as a **valid JSON array**.
-Make sure the questions are original but inspired by the type and style of previous GATE exam questions.
-Ensure the output is strictly in JSON format with no extra commentary.
+Return strictly a valid JSON array with no extra commentary.
 `,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.ARRAY,
-        items: {
-          type: Type.OBJECT,
-          properties: {
-            id: { type: Type.INTEGER },
-            question: { type: Type.STRING },
-            requiresDiagram: { type: Type.BOOLEAN },
-            diagramSvg: {
-              type: Type.STRING,
-              nullable: true,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              id: { type: Type.INTEGER },
+              question: { type: Type.STRING },
+              requiresDiagram: { type: Type.BOOLEAN },
+              options: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              correct: { type: Type.INTEGER },
+              explanation: { type: Type.STRING },
+              topic: { type: Type.STRING },
+              difficulty: {
+                type: Type.STRING,
+                enum: ["Easy", "Medium", "Hard"],
+              },
             },
-            options: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-            },
-            correct: { type: Type.INTEGER },
-            explanation: { type: Type.STRING },
-            topic: { type: Type.STRING },
-            difficulty: {
-              type: Type.STRING,
-              enum: ["Easy", "Medium", "Hard"],
-            },
+            required: [
+              "id",
+              "question",
+              "requiresDiagram",
+              "options",
+              "correct",
+              "explanation",
+              "topic",
+              "difficulty",
+            ],
+            propertyOrdering: [
+              "id",
+              "question",
+              "requiresDiagram",
+              "options",
+              "correct",
+              "explanation",
+              "topic",
+              "difficulty",
+            ],
           },
-          required: [
-            "id",
-            "question",
-            "requiresDiagram",
-            "diagramSvg",
-            "options",
-            "correct",
-            "explanation",
-            "topic",
-            "difficulty",
-          ],
-          propertyOrdering: [
-            "id",
-            "question",
-            "requiresDiagram",
-            "diagramSvg",
-            "options",
-            "correct",
-            "explanation",
-            "topic",
-            "difficulty",
-          ],
         },
       },
-    },
-  });
+    });
 
-  if (!response.text) {
-    throw new Error("Empty response from Gemini");
+    if (!response.text) {
+      throw new Error("Empty response from Gemini");
+    }
+
+    const parsed = safeParseJson<RawGeneratedQuestion[]>(
+      response.text,
+      "array",
+    );
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      throw new Error("Gemini returned an empty questions array");
+    }
+    return parsed;
+  }, 3, 700);
+
+  // Normalize & validate every question before attaching diagrams
+  const cleanedQuestions = rawQuestions
+    .map((q, index) => {
+      const options = Array.isArray(q.options)
+        ? q.options.map((o) => String(o).trim()).filter(Boolean).slice(0, 4)
+        : [];
+      const questionText =
+        typeof q.question === "string" ? q.question.trim() : "";
+
+      if (!questionText || options.length < 4) return null;
+
+      const rawCorrect = Number(q.correct);
+      const correct =
+        Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3
+          ? rawCorrect
+          : 0;
+
+      const requiresDiagram = Boolean(q.requiresDiagram);
+
+      return {
+        id: Number.isInteger(q.id) ? Number(q.id) : index + 1,
+        question: questionText,
+        requiresDiagram,
+        diagramSvg: null as string | null,
+        allowDiagramGen: false,
+        options,
+        correct,
+        explanation:
+          typeof q.explanation === "string" && q.explanation.trim()
+            ? q.explanation.trim()
+            : "Review the core concept and formula for this topic.",
+        topic:
+          typeof q.topic === "string" && q.topic.trim()
+            ? q.topic.trim()
+            : config.topics[0] || config.stream,
+        difficulty: normalizeDifficulty(q.difficulty),
+        stream: config.stream,
+      };
+    })
+    .filter((q): q is NonNullable<typeof q> => q !== null);
+
+  if (cleanedQuestions.length === 0) {
+    throw new Error("No valid questions could be parsed from Gemini response");
   }
 
-  const rawQuestions = JSON.parse(response.text) as Array<{
-    id: number;
-    question: string;
-    requiresDiagram?: boolean;
-    diagramSvg?: string | null;
-    options: string[];
-    correct: number;
-    explanation: string;
-    topic: string;
-    difficulty: "Easy" | "Medium" | "Hard";
-  }>;
-
-  // Enforce strict GATE image-based rule:
-  // - Non-image-based questions never get a diagram.
-  // - Image-based questions (`requiresDiagram: true`) always get a sanitized SVG;
-  //   if Gemini omitted or broke an SVG for one, attempt targeted generation.
-  const normalized = await Promise.all(
-    rawQuestions.map(async (q) => {
-      if (!q.requiresDiagram) {
-        return {
-          ...q,
-          requiresDiagram: false,
-          diagramSvg: null,
-          allowDiagramGen: false,
-        };
-      }
-
-      let cleanSvg = sanitizeSvg(q.diagramSvg);
-
-      if (!cleanSvg) {
+  // Phase 2: Generate inline SVG diagrams ONLY for image-based questions
+  // Process in small sequential batches of 2 to avoid Gemini 429 rate limits
+  const diagramTargets = cleanedQuestions.filter((q) => q.requiresDiagram);
+  for (let i = 0; i < diagramTargets.length; i += 2) {
+    const batch = diagramTargets.slice(i, i + 2);
+    await Promise.all(
+      batch.map(async (q) => {
         try {
-          const fallback = await generateQuestionDiagram({
+          const result = await generateQuestionDiagram({
             question: q.question,
             options: q.options,
             topic: q.topic,
           });
-          cleanSvg = sanitizeSvg(fallback.diagramSvg);
+          q.diagramSvg = result.diagramSvg;
+          q.allowDiagramGen = false;
         } catch (err) {
-          console.error(
-            `Fallback diagram generation failed for question ${q.id}:`,
-            err,
+          console.warn(
+            `Diagram generation skipped for question ${q.id}:`,
+            err instanceof Error ? err.message : err,
           );
-          cleanSvg = null;
+          q.diagramSvg = null;
+          // Allow user to retry generating the diagram for this image-based question
+          q.allowDiagramGen = true;
         }
-      }
+      }),
+    );
+  }
 
-      return {
-        ...q,
-        requiresDiagram: true,
-        diagramSvg: cleanSvg,
-        allowDiagramGen: !cleanSvg,
-      };
-    }),
-  );
-
-  return normalized;
+  return cleanedQuestions;
 };
 
 export const generateQuestionDiagram = async (input: {
@@ -162,21 +273,20 @@ export const generateQuestionDiagram = async (input: {
   topic?: string;
   explanation?: string;
 }): Promise<{ diagramSvg: string; caption: string }> => {
-  const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-  });
+  const ai = getAIClient();
 
   const optionsText =
     input.options && input.options.length > 0
       ? input.options.map((opt, i) => `${i + 1}. ${opt}`).join("\n")
       : "N/A";
 
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: `
-You are an expert technical illustrator for GATE exam preparation (especially Computer Science & Engineering).
+  return await withRetry(async () => {
+    const response = await ai.models.generateContent({
+      model: MODEL_NAME,
+      contents: `
+You are an expert technical illustrator for GATE exam preparation.
 
-Create a clear, accurate, self-contained **inline SVG diagram** that visually explains the question below.
+Create a clear, accurate, self-contained **inline SVG diagram** that visually depicts the question below.
 
 - **Topic:** ${input.topic || "GATE"}
 - **Question:** ${input.question}
@@ -185,43 +295,44 @@ ${optionsText}
 - **Context / Explanation (do NOT reveal the final answer on the diagram if it would spoil the question):** ${input.explanation || "None"}
 
 Strict SVG rules:
-1. Root tag must be \`<svg viewBox="0 0 600 300" xmlns="http://www.w3.org/2000/svg">...</svg>\`.
+1. Root tag must be \`<svg viewBox="0 0 600 260" xmlns="http://www.w3.org/2000/svg">...</svg>\`.
 2. Transparent background (no solid white rectangle covering the canvas) so it fits a dark UI.
-3. Use high-contrast colors for dark mode: primary strokes \`#e5e7eb\`, accents \`#f59e0b\` (amber) and \`#60a5fa\` (blue), node fills \`#1f2937\`, text \`#f8fafc\`.
-4. Use clean \`font-family="sans-serif"\` labels with readable sizes (12px–16px). Keep elements spaced so labels never overlap.
-5. Do NOT include \`<script>\`, \`<foreignObject>\`, external images, or event handlers.
+3. High-contrast dark-mode colors: primary strokes \`#e5e7eb\`, accents \`#f59e0b\` (amber) and \`#60a5fa\` (blue), node fills \`#1f2937\`, text \`#f8fafc\`.
+4. Clean \`font-family="sans-serif"\` labels (12px–16px). Keep elements spaced so labels never overlap.
+5. No \`<script>\`, \`<foreignObject>\`, external images, or event handlers.
 6. Return valid JSON matching the schema with \`diagramSvg\` and a brief 1-sentence \`caption\`.
 `,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          diagramSvg: { type: Type.STRING },
-          caption: { type: Type.STRING },
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            diagramSvg: { type: Type.STRING },
+            caption: { type: Type.STRING },
+          },
+          required: ["diagramSvg", "caption"],
+          propertyOrdering: ["diagramSvg", "caption"],
         },
-        required: ["diagramSvg", "caption"],
-        propertyOrdering: ["diagramSvg", "caption"],
       },
-    },
-  });
+    });
 
-  if (!response.text) {
-    throw new Error("Empty diagram response from Gemini");
-  }
+    if (!response.text) {
+      throw new Error("Empty diagram response from Gemini");
+    }
 
-  const parsed = JSON.parse(response.text) as {
-    diagramSvg?: string;
-    caption?: string;
-  };
-  const cleanSvg = sanitizeSvg(parsed.diagramSvg);
+    const parsed = safeParseJson<{
+      diagramSvg?: string;
+      caption?: string;
+    }>(response.text, "object");
+    const cleanSvg = sanitizeSvg(parsed.diagramSvg);
 
-  if (!cleanSvg) {
-    throw new Error("AI did not return a valid SVG diagram");
-  }
+    if (!cleanSvg) {
+      throw new Error("AI did not return a valid SVG diagram");
+    }
 
-  return {
-    diagramSvg: cleanSvg,
-    caption: parsed.caption || "Generated diagram for this question",
-  };
+    return {
+      diagramSvg: cleanSvg,
+      caption: parsed.caption || "Generated diagram for this question",
+    };
+  }, 2, 700);
 };

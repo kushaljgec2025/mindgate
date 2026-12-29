@@ -259,4 +259,96 @@ export const meGateQuestions: Question[] = [
     explanation:
       "Throttling is an adiabatic, zero-work steady-flow process with negligible KE/PE change, so h1 = h2 (isenthalpic).",
   },
+  {
+    id: "me-ht-2",
+    stream: "Mechanical Engineering",
+    topic: "Heat Transfer",
+    difficulty: "Easy",
+    question:
+      "In a counter-flow versus a parallel-flow double-pipe heat exchanger operating with the same inlet and outlet temperatures, which has the higher LMTD?",
+    options: [
+      "Parallel-flow heat exchanger",
+      "Counter-flow heat exchanger",
+      "Both always have identical LMTD",
+      "LMTD is always zero",
+    ],
+    correct: 1,
+    explanation:
+      "Counter-flow maintains a more uniform temperature difference along the exchanger length, yielding a higher LMTD and requiring less surface area.",
+  },
+  {
+    id: "me-tom-2",
+    stream: "Mechanical Engineering",
+    topic: "Theory of Machines",
+    difficulty: "Medium",
+    question:
+      "In a damped single-degree-of-freedom vibrating system, what is the natural circular frequency ωn for mass m and stiffness k?",
+    options: ["√(m / k)", "√(k / m)", "k / m", "2π √(k / m)"],
+    correct: 1,
+    explanation:
+      "The undamped natural angular frequency is ωn = √(k / m) rad/s.",
+  },
+  {
+    id: "me-md-2",
+    stream: "Mechanical Engineering",
+    topic: "Machine Design",
+    difficulty: "Easy",
+    question:
+      "Which type of rolling contact bearing is best suited to handle heavy combined radial and axial thrust loads simultaneously?",
+    options: [
+      "Cylindrical roller bearing",
+      "Needle roller bearing",
+      "Tapered roller bearing",
+      "Simple journal bushing",
+    ],
+    correct: 2,
+    explanation:
+      "Tapered roller bearings have conical rollers and raceways that carry substantial radial and axial loads together.",
+  },
+  {
+    id: "me-mfg-2",
+    stream: "Mechanical Engineering",
+    topic: "Manufacturing Engineering",
+    difficulty: "Easy",
+    question:
+      "According to Chvorinov's rule in sand casting, solidification time ts is proportional to:",
+    options: ["(V / A)", "(V / A)²", "(A / V)²", "V × A"],
+    correct: 1,
+    explanation:
+      "Chvorinov's rule states ts = C · (V / A)², where V is casting volume and A is surface area.",
+  },
+  {
+    id: "me-rac-2",
+    stream: "Mechanical Engineering",
+    topic: "Refrigeration and Air Conditioning",
+    difficulty: "Easy",
+    question:
+      "What is the exact relationship between the COP of a heat pump and the COP of a refrigerator operating between the same temperature limits?",
+    options: [
+      "COP_HP = COP_R − 1",
+      "COP_HP = COP_R + 1",
+      "COP_HP = 1 / COP_R",
+      "COP_HP = 2 × COP_R",
+    ],
+    correct: 1,
+    explanation:
+      "Since QH = QL + W, COP_HP = QH / W = (QL + W) / W = COP_R + 1.",
+  },
+  {
+    id: "me-ie-2",
+    stream: "Mechanical Engineering",
+    topic: "Industrial Engineering",
+    difficulty: "Easy",
+    question:
+      "In PERT project management, the expected activity duration te based on optimistic (to), most likely (tm), and pessimistic (tp) times is:",
+    options: [
+      "(to + tm + tp) / 3",
+      "(to + 4tm + tp) / 6",
+      "(to + 2tm + tp) / 4",
+      "(2to + tm + 2tp) / 5",
+    ],
+    correct: 1,
+    explanation:
+      "PERT assumes a beta distribution, giving expected time te = (to + 4tm + tp) / 6.",
+  },
 ];
