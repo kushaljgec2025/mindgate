@@ -1,12 +1,11 @@
 import { create } from "zustand";
-<<<<<<< HEAD
 import { persist, createJSONStorage } from "zustand/middleware";
 
 // SSR-safe localStorage wrapper so Zustand persist never errors on the server
 const noopStorage = {
   getItem: () => null,
-  setItem: () => {},
-  removeItem: () => {},
+  setItem: () => { },
+  removeItem: () => { },
 };
 
 const useZustandStore = create(
@@ -66,20 +65,6 @@ const useZustandStore = create(
           completedTests: [],
           userDetails: null,
         }),
-=======
-
-const useZustandStore = create((set) => ({
-  // Quiz-related state
-  QuizQuestions: [],
-  sessionId: null,
-  sessionToken: null,
-  setQuizQuestions: (data) => set({ QuizQuestions: data }),
-  setQuizSession: ({ questions, sessionId, sessionToken }) =>
-    set({
-      QuizQuestions: questions ?? [],
-      sessionId: sessionId ?? null,
-      sessionToken: sessionToken ?? null,
->>>>>>> main
     }),
     {
       name: "mindgate-quiz-store",
@@ -88,8 +73,8 @@ const useZustandStore = create((set) => ({
         typeof window !== "undefined" && window.localStorage
           ? window.localStorage
           : typeof globalThis !== "undefined" && globalThis.localStorage
-          ? globalThis.localStorage
-          : noopStorage
+            ? globalThis.localStorage
+            : noopStorage
       ),
       // Persist only quiz data & drafts (avoid storing Clerk user object or transient flags)
       partialize: (state) => ({
@@ -140,21 +125,4 @@ const useZustandStore = create((set) => ({
   )
 );
 
-<<<<<<< HEAD
-=======
-  // User-related state
-  userDetails: null,
-  setUserDetails: (data) => set({ userDetails: data }),
-
-  // Optional: Clear store
-  clearStore: () =>
-    set({
-      QuizQuestions: [],
-      sessionId: null,
-      sessionToken: null,
-      userDetails: null,
-    }),
-}));
-
->>>>>>> main
 export default useZustandStore;

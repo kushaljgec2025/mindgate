@@ -69,22 +69,15 @@ export function computeQuestionFingerprint(
 /**
  * Validates raw Gemini output items and attaches canonical questionIds.
  */
-<<<<<<< HEAD
 export function attachQuestionIds<
   T extends {
     id?: number | string;
-=======
-export function attachQuestionIds(
-  rawQuestions: Array<{
-    id?: number;
->>>>>>> main
     question: string;
     options: string[];
     correct: number;
     explanation: string;
     topic: string;
     difficulty: "Easy" | "Medium" | "Hard";
-<<<<<<< HEAD
   },
 >(
   rawQuestions: T[]
@@ -93,14 +86,6 @@ export function attachQuestionIds(
   verifiableQuestions: VerifiableQuestion[];
 } {
   const questions: Array<T & { questionId: string; id: number | string }> = [];
-=======
-  }>
-): {
-  questions: GeneratedQuestionPayload[];
-  verifiableQuestions: VerifiableQuestion[];
-} {
-  const questions: GeneratedQuestionPayload[] = [];
->>>>>>> main
   const verifiableQuestions: VerifiableQuestion[] = [];
 
   for (let idx = 0; idx < rawQuestions.length; idx += 1) {
@@ -121,11 +106,10 @@ export function attachQuestionIds(
 
     const fingerprint = computeQuestionFingerprint(item.question, item.options);
     const questionId = `q_${idx + 1}_${fingerprint.slice(0, 12)}`;
-<<<<<<< HEAD
     const normalizedDifficulty =
       item.difficulty === "Easy" ||
-      item.difficulty === "Medium" ||
-      item.difficulty === "Hard"
+        item.difficulty === "Medium" ||
+        item.difficulty === "Hard"
         ? item.difficulty
         : "Medium";
 
@@ -140,23 +124,6 @@ export function attachQuestionIds(
       explanation: String(item.explanation ?? ""),
       topic: String(item.topic ?? "General"),
       difficulty: normalizedDifficulty,
-=======
-
-    questions.push({
-      id: typeof item.id === "number" ? item.id : idx + 1,
-      questionId,
-      question: item.question,
-      options: item.options,
-      correct: correctIndex,
-      explanation: String(item.explanation ?? ""),
-      topic: String(item.topic ?? "General"),
-      difficulty:
-        item.difficulty === "Easy" ||
-        item.difficulty === "Medium" ||
-        item.difficulty === "Hard"
-          ? item.difficulty
-          : "Medium",
->>>>>>> main
     });
 
     verifiableQuestions.push({
@@ -164,16 +131,7 @@ export function attachQuestionIds(
       correctIndex,
       optionCount,
       fingerprint,
-<<<<<<< HEAD
       difficulty: normalizedDifficulty,
-=======
-      difficulty:
-        item.difficulty === "Easy" ||
-        item.difficulty === "Medium" ||
-        item.difficulty === "Hard"
-          ? item.difficulty
-          : "Medium",
->>>>>>> main
     });
   }
 

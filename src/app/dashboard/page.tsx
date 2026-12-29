@@ -11,10 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-<<<<<<< HEAD
-=======
 import appwriteServices from "@/appwrite/config";
->>>>>>> main
 import {
   buildAccuracyStanding,
   buildMindGateStanding,
@@ -23,7 +20,6 @@ import {
   type AccuracyRankedStudent,
   type MindGateRankedStudent,
 } from "@/lib/ranking";
-<<<<<<< HEAD
 import type { TestAttemptRecord } from "@/lib/test-attempts";
 import {
   mergeRemoteAndLocalAttempts,
@@ -42,16 +38,11 @@ import {
   Trophy,
   Zap,
 } from "lucide-react";
-=======
-import { useUser } from "@clerk/nextjs";
-import { BookOpen, Brain, Clock, Sparkles, Target, Trophy, Zap } from "lucide-react";
->>>>>>> main
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Header from "../_components/Header/page";
 import useZustandStore from "../store/quizZustandStore";
-<<<<<<< HEAD
 
 export default function Dashboard() {
   const { user, isLoaded } = useUser();
@@ -65,33 +56,6 @@ export default function Dashboard() {
     (state) => state.setResumeRequested
   );
   const clearPausedTest = useZustandStore((state) => state.clearPausedTest);
-=======
-
-const recentActivities = [
-  {
-    title: "Data Structures - Trees",
-    description: "Completed 15 questions • 87% accuracy",
-    badge: "Computer Science",
-    badgeGradient: "from-blue-400 to-blue-600",
-  },
-  {
-    title: "Digital Logic Design",
-    description: "Completed 20 questions • 92% accuracy",
-    badge: "Electronics",
-    badgeGradient: "from-pink-400 to-pink-600",
-  },
-  {
-    title: "GATE 2023 - Set 1",
-    description: "Previous year paper • 78% score",
-    badge: "Previous Year",
-    badgeGradient: "from-orange-500 to-red-600",
-  },
-];
-
-export default function Dashboard() {
-  const { user, isLoaded } = useUser();
-  const setUserDetails = useZustandStore((state) => state.setUserDetails);
->>>>>>> main
 
   const [accuracyStats, setAccuracyStats] =
     useState<AccuracyRankedStudent | null>(null);
@@ -131,11 +95,7 @@ export default function Dashboard() {
     let active = true;
     const fetchStats = async () => {
       try {
-<<<<<<< HEAD
         // Prefer authoritative dual-ranking backend endpoint.
-=======
-        // Prefer authoritative backend calculation for both independent systems.
->>>>>>> main
         const res = await fetch("/api/stats/me", { cache: "no-store" });
         if (res.ok) {
           const data = (await res.json()) as {
@@ -149,7 +109,6 @@ export default function Dashboard() {
           return;
         }
 
-<<<<<<< HEAD
         // Fallback to upstream /api/user-stats endpoint (read-only personal standing).
         const legacyRes = await fetch("/api/user-stats", { cache: "no-store" });
         if (!legacyRes.ok) {
@@ -157,17 +116,6 @@ export default function Dashboard() {
         }
         const legacyData = await legacyRes.json();
         const raw = legacyData?.stats as Record<string, unknown> | undefined;
-=======
-        // Read-only client fallback (never assigns unverified ranks).
-        const doc = await appwriteServices
-          .getUserStats(user.id)
-          .catch((err) => {
-            if (err?.code === 404) return null;
-            throw err;
-          });
-
-        const raw = doc as Record<string, unknown> | null;
->>>>>>> main
         const input = {
           userId: user.id,
           displayName: user.fullName || user.username || "Student",
@@ -181,20 +129,12 @@ export default function Dashboard() {
           hardAttempts: Number(raw?.hard_attempted ?? 0),
           testsAttempted: Number(raw?.test_attempted ?? 0),
         };
-<<<<<<< HEAD
-=======
-
->>>>>>> main
         if (active) {
           setAccuracyStats(buildAccuracyStanding(input));
           setMindGateStats(buildMindGateStanding(input, DEFAULT_MINDGATE_CONFIG));
         }
       } catch (error) {
-<<<<<<< HEAD
         console.warn("Unable to load user stats:", error);
-=======
-        console.error("Error fetching stats:", error);
->>>>>>> main
         const empty = {
           userId: user.id,
           displayName: user.fullName || user.username || "Student",
@@ -210,7 +150,6 @@ export default function Dashboard() {
       }
     };
 
-<<<<<<< HEAD
     const fetchRecentTests = async () => {
       const cached = mergeRemoteAndLocalAttempts([], user.id);
       if (cached.length > 0 && active) {
@@ -258,13 +197,6 @@ export default function Dashboard() {
       active = false;
     };
   }, [user, setPausedTest, setUserDetails]);
-=======
-    void fetchStats();
-    return () => {
-      active = false;
-    };
-  }, [user, setUserDetails]);
->>>>>>> main
 
   if (!isLoaded || !user) {
     return (
@@ -300,7 +232,6 @@ export default function Dashboard() {
           </p>
         </div>
 
-<<<<<<< HEAD
         {/* Resume Paused Test Banner */}
         {pausedTest &&
           Array.isArray(pausedTest.questions) &&
@@ -352,11 +283,6 @@ export default function Dashboard() {
 
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-=======
-        {/* Top KPI Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-          {/* Valid Attempts */}
->>>>>>> main
           {loading ? (
             <Skeleton className="w-full h-24 bg-gradient-to-br from-blue-400 to-blue-700" />
           ) : (
@@ -376,10 +302,6 @@ export default function Dashboard() {
             </Card>
           )}
 
-<<<<<<< HEAD
-=======
-          {/* Overall Accuracy (No qualification required) */}
->>>>>>> main
           {loading ? (
             <Skeleton className="w-full h-24 bg-gradient-to-br from-green-400 to-green-800" />
           ) : (
@@ -475,9 +397,8 @@ export default function Dashboard() {
                   <p className="text-xs text-gray-300">
                     {mgQualified
                       ? `MindGate Score: ${mindGateStats.formattedMindGateScore} / 100 across Overall, Easy, Medium, Hard accuracy & valid attempts.`
-                      : `Complete ${mgRemaining} more valid ${
-                          mgRemaining === 1 ? "attempt" : "attempts"
-                        } (${attempts}/${mgThreshold}) to qualify for MindGate Ranking. Your Accuracy-Based Ranking requires no minimum threshold.`}
+                      : `Complete ${mgRemaining} more valid ${mgRemaining === 1 ? "attempt" : "attempts"
+                      } (${attempts}/${mgThreshold}) to qualify for MindGate Ranking. Your Accuracy-Based Ranking requires no minimum threshold.`}
                   </p>
                 </div>
                 <Link href="/leaderboard">

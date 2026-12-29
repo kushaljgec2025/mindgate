@@ -64,7 +64,6 @@ export default function PracticePage() {
   };
 
   const setQuizSession = useZustandStore((state) => state.setQuizSession);
-<<<<<<< HEAD
   const setQuestions = useZustandStore((state) => state.setQuizQuestions);
   const setQuizConfig = useZustandStore((state) => state.setQuizConfig);
   const pausedTest = useZustandStore((state) => state.pausedTest);
@@ -76,22 +75,20 @@ export default function PracticePage() {
 
   const hasPausedDraft = Boolean(
     pausedTest &&
-      Array.isArray(pausedTest.questions) &&
-      pausedTest.questions.length > 0
+    Array.isArray(pausedTest.questions) &&
+    pausedTest.questions.length > 0
   );
 
   const confirmReplacePausedDraft = () => {
     if (!hasPausedDraft) return true;
     const ok = window.confirm(
-      `You have a paused test saved (Question ${
-        (pausedTest.currentQuestion ?? 0) + 1
-      } of ${
-        pausedTest.questions.length
+      `You have a paused test saved (Question ${(pausedTest.currentQuestion ?? 0) + 1
+      } of ${pausedTest.questions.length
       }). Starting a new practice session will replace it. Continue?`
     );
     if (ok) {
       clearPausedTest();
-      fetch("/api/paused-test", { method: "DELETE" }).catch(() => {});
+      fetch("/api/paused-test", { method: "DELETE" }).catch(() => { });
     }
     return ok;
   };
@@ -103,13 +100,6 @@ export default function PracticePage() {
     router.push("/quiz");
   };
 
-=======
-  const router = useRouter();
-  const handleStreamChange = (stream: string) => {
-    setSelectedStream(stream);
-    setSelectedTopics([]);
-  };
->>>>>>> main
   const generateQuestions = async () => {
     if (!confirmReplacePausedDraft()) return;
     setLoading(true);
@@ -149,14 +139,11 @@ export default function PracticePage() {
         throw new Error("Invalid questions received");
       }
 
-<<<<<<< HEAD
       setQuizConfig({
         stream: selectedStream,
         topics: selectedTopics,
         difficulty: config.difficulty,
       });
-=======
->>>>>>> main
       setQuizSession({
         questions: generatedQuestions,
         sessionId: Array.isArray(response) ? null : (response?.sessionId ?? null),
@@ -360,8 +347,7 @@ export default function PracticePage() {
                     <Badge
                       className={`bg-gradient-to-r text-white border-0
                         ${difficulty[0] === 1 && "from-green-400 to-green-600"}
-                        ${
-                          difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
+                        ${difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
                         }
                         ${difficulty[0] === 3 && "from-red-400 to-red-600"}
                         `}
@@ -454,12 +440,10 @@ export default function PracticePage() {
                     Difficulty
                   </p>
                   <Badge
-                    className={`bg-gradient-to-r ${
-                      difficulty[0] === 1 && "from-green-400 to-green-600"
-                    }
-                        ${
-                          difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
-                        }
+                    className={`bg-gradient-to-r ${difficulty[0] === 1 && "from-green-400 to-green-600"
+                      }
+                        ${difficulty[0] === 2 && "from-yellow-400 to-yellow-600"
+                      }
                         ${difficulty[0] === 3 && "from-red-400 to-red-600"}
                          text-white border-0`}
                   >
@@ -520,9 +504,8 @@ export default function PracticePage() {
             )}
 
             <Button
-              className={`w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white hover:from-amber-400/90 hover:to-amber-600/90 ${
-                loading ? "animate-pulse" : ""
-              }`}
+              className={`w-full bg-gradient-to-r from-amber-400 to-amber-600 text-white hover:from-amber-400/90 hover:to-amber-600/90 ${loading ? "animate-pulse" : ""
+                }`}
               disabled={
                 !selectedStream || selectedTopics.length === 0 || loading
               }
