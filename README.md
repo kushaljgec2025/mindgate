@@ -64,6 +64,17 @@ Whether you're aiming for IITs, NITs, or PSU roles, MindGATE supports focused pr
 
 ---
 
+## 🤝 Contributors
+
+Built with ❤️ by:
+
+- **Kushal Ghosh** ([@kushaljgec2025](https://github.com/kushaljgec2025)) — *Creator & Lead Builder.* MTech CSE @ IIT Madras; designed MindGATE and built the core AI practice experience, platform architecture, and progress tracking.
+- **Rudranil Bera** ([@RealAlpha-Cluster3](https://github.com/RealAlpha-Cluster3)) — *Core Feature Contributor.* Added multi-stream GATE question banks, visual diagram support, math formula rendering, test pause & resume, and score breakdowns.
+- **Debjoyti Mukherjee** ([@debriku](https://github.com/debriku)) — *History & Persistence Contributor.* Built the Past Tests & Solutions view and reliable test history syncing so learners can review every attempt anytime.
+- **Dev Acharya** ([@web-wizard-Alpha](https://github.com/web-wizard-Alpha)) — *Rankings & Leaderboard Contributor.* Created the MindGATE and Accuracy-based ranking systems and difficulty-wise leaderboard insights.
+
+---
+
 <div align="center">
 
 **Ready to level up your GATE preparation?**  
