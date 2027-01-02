@@ -41,6 +41,11 @@ export function normalizeMathDelimiters(input: string): string {
  * from leaking to the user during a live showcase.
  */
 function parsePlainWithBareLatex(chunk: string): MathSegment[] {
+  // Clean up stray bare \text{...} commands emitted outside $...$ (e.g. `20\text{ %}` -> `20 %`)
+  const cleanedChunk = chunk
+    .replace(/\\text\s*\{([^{}]*)\}/g, "$1")
+    .replace(/\\%/g, "%");
+
   const bareLatexRegex =
     /(\\(?:d?frac|tfrac)\s*\{[^{}]*\}\s*\{[^{}]*\}|\\sqrt\s*\{[^{}]*\}|\\(?:lim|int|sum|prod)(?:_\{[^{}]*\}|_[a-zA-Z0-9])?(?:\^\{[^{}]*\}|\^[a-zA-Z0-9])?|\\(?:Theta|Omega|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|lambda|mu|nu|xi|pi|rho|sigma|tau|phi|psi|omega|Delta|Sigma|Lambda|Phi|Omega|infty|nabla|partial|approx|equiv|leq|geq|neq|times|cdot|pm|oplus|rightarrow|leftarrow|Rightarrow|to)\b)/g;
 
@@ -48,9 +53,11 @@ function parsePlainWithBareLatex(chunk: string): MathSegment[] {
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
-  while ((match = bareLatexRegex.exec(chunk)) !== null) {
+  while ((match = bareLatexRegex.exec(cleanedChunk)) !== null) {
     if (match.index > lastIndex) {
-      const textBefore = chunk.slice(lastIndex, match.index).replace(/\\\$/g, "$");
+      const textBefore = cleanedChunk
+        .slice(lastIndex, match.index)
+        .replace(/\\\$/g, "$");
       if (textBefore) {
         segments.push({ type: "text", value: textBefore });
       }
@@ -64,8 +71,8 @@ function parsePlainWithBareLatex(chunk: string): MathSegment[] {
     lastIndex = bareLatexRegex.lastIndex;
   }
 
-  if (lastIndex < chunk.length) {
-    const tail = chunk.slice(lastIndex).replace(/\\\$/g, "$");
+  if (lastIndex < cleanedChunk.length) {
+    const tail = cleanedChunk.slice(lastIndex).replace(/\\\$/g, "$");
     if (tail) {
       segments.push({ type: "text", value: tail });
     }

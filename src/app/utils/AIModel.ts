@@ -115,15 +115,17 @@ Parameters:
 - **Difficulty Level:** ${config.difficulty}
 
 Format rules:
-      1. Each question must have exactly 4 distinct options.
-2. \`correct\` is the 0-based index (0, 1, 2, or 3).
-3. \`explanation\` must be clear, concise, and mathematically accurate.
-4. **LaTeX Math Formatting (IMPORTANT):**
+1. Each question must have exactly 4 distinct options.
+2. **ACCURACY SELF-CHECK (CRITICAL):** Solve EVERY problem step-by-step inside \`explanation\` FIRST, verify the exact final numerical/logical value, confirm that value matches \`options[correct]\` exactly, and double-check 0-based indexing (\`0\` = 1st option, \`1\` = 2nd, \`2\` = 3rd, \`3\` = 4th).
+3. \`correct\` is the 0-based index (0, 1, 2, or 3) matching your verified solution in \`explanation\`.
+4. \`explanation\` must be clear, concise, and mathematically accurate.
+5. **LaTeX Math Formatting (IMPORTANT):**
    - Write ALL mathematical expressions, equations, fractions, exponents, subscripts, integrals, summations, limits, matrices, sets, Big-O/Theta/Omega complexities, and Greek symbols using standard **LaTeX syntax** instead of plain English words.
    - Use inline math delimiters \`$...$\` (e.g., \`$O(n \\log n)$\`, \`$T(n) = 2T(n/2) + n \\log n$\`, \`$\\frac{V_2}{V_1} = \\frac{N_2}{N_1}$\`, \`$\\nabla \\cdot B = 0$\`, \`$\\int_0^{\\pi} \\sin(x)\\,dx$\`, \`$R_{th}$\`, \`$\\Theta(n \\log^2 n)$\`).
    - Use display math delimiters \`$$...$$\` for standalone multi-line or large equations when helpful.
    - NEVER write math as plain English like "integral of sin x from 0 to pi" or "x squared over 2" — ALWAYS use LaTeX (\`$\\int_0^\\pi \\sin x\\,dx$\`, \`$\\frac{x^2}{2}$\`).
    - Do NOT put spaces right inside \`$...$\` (write \`$x^2 + 1$\`, NOT \`$ x^2 + 1 $\`) and NEVER wrap plain English prose inside \`$...$\`.
+   - NEVER write bare \`\\text{...}\` outside \`$...$\` (write plain \`20%\` instead of \`20\\text{ %}\`).
    - Inside JSON strings, remember to properly escape backslashes (e.g., \`"\\\\frac{a}{b}"\`, \`"\\\\sqrt{x}"\`).
 5. \`requiresDiagram\`: set to \`true\` **ONLY** when the question genuinely needs a visual diagram/image to be solved (like GATE image-based questions: logic circuits, BST/heaps, graphs, DFA/NFA automata, ER diagrams, deadlock RAG, CPU pipeline timing, op-amp/RLC/transformer circuits, beams/FBDs, P-V/T-S cycles, control block diagrams, bridges, etc.). Set to \`false\` for pure theory, formulas, definitions, or text/math-only questions.
 6. Do NOT force diagrams onto every question — mark \`requiresDiagram: true\` only for ~20%–35% of questions in diagram-friendly topics (and 0 for pure theory/math topics).
@@ -168,8 +170,8 @@ Return strictly a valid JSON array with no extra commentary.
               "question",
               "requiresDiagram",
               "options",
-              "correct",
               "explanation",
+              "correct",
               "topic",
               "difficulty",
             ],

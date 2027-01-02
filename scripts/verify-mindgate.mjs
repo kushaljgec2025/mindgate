@@ -769,6 +769,15 @@ runTest("parses inline math with accidental inner spaces while still ignoring cu
   assert.equal(hasLatexMath("Price is $50 and budget is $100 per unit"), false);
 });
 
+runTest("cleans stray bare \\text{...} and \\% outside math delimiters", () => {
+  const segs = splitMathSegments("Incurred for 20\\text{ %} of instructions (50\\%)");
+  const combined = segs.map((s) => s.value).join("");
+  assert.ok(!combined.includes("\\text"), "Raw \\text{} must not leak");
+  assert.ok(!combined.includes("\\%"), "Raw \\% must not leak");
+  assert.ok(combined.includes("20 %"));
+  assert.ok(combined.includes("50%"));
+});
+
 runTest("KaTeX renders valid HTML for inline & display formulas with no error thrown", () => {
   const htmlInline = katex.renderToString("\\Theta(n \\log^2 n)", {
     displayMode: false,
