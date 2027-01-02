@@ -759,6 +759,16 @@ runTest("auto-wraps bare LaTeX commands accidentally emitted without $...$", () 
   assert.equal(mathSegs[3].value, "\\to");
 });
 
+runTest("parses inline math with accidental inner spaces while still ignoring currency", () => {
+  const segs = splitMathSegments("Solve $ x^2 + 1 = 0 $ and $ \\frac{a}{b} $ for $x$.");
+  const mathSegs = segs.filter((s) => s.type === "math");
+  assert.equal(mathSegs.length, 3);
+  assert.equal(mathSegs[0].value, "x^2 + 1 = 0");
+  assert.equal(mathSegs[1].value, "\\frac{a}{b}");
+  assert.equal(mathSegs[2].value, "x");
+  assert.equal(hasLatexMath("Price is $50 and budget is $100 per unit"), false);
+});
+
 runTest("KaTeX renders valid HTML for inline & display formulas with no error thrown", () => {
   const htmlInline = katex.renderToString("\\Theta(n \\log^2 n)", {
     displayMode: false,

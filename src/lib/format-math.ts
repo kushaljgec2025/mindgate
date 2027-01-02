@@ -75,12 +75,27 @@ function parsePlainWithBareLatex(chunk: string): MathSegment[] {
 }
 
 /**
+ * Returns true if the content inside `$...$` looks like a genuine currency
+ * sentence fragment (e.g., `$ 100 and $ 50`) rather than math.
+ */
+function isLikelyCurrencyRange(inner: string): boolean {
+  const trimmed = inner.trim();
+  if (!trimmed) return true;
+  // e.g. "100 and budget is" or "50 per unit"
+  if (/^\d+(?:[.,]\d+)?\s+[a-zA-Z]{2,}\s+[a-zA-Z]{2,}/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Splits a text string into alternating plain-text and LaTeX math segments
  * (`display: true` for `$$...$$`, `display: false` for `$...$`).
  *
  * Safely handles:
  *  - Escaped dollar signs (`\$`)
  *  - Currency/whitespace patterns like `$ 100`
+ *  - Inline math with accidental inner spaces like `$ x^2 + 1 $`
  *  - Unclosed single `$` characters
  *  - Bare LaTeX commands accidentally emitted without `$...$` delimiters
  */
@@ -90,33 +105,52 @@ export function splitMathSegments(input?: string | null): MathSegment[] {
   const normalized = normalizeMathDelimiters(input);
   const segments: MathSegment[] = [];
 
-  // Match $$...$$ (display) or $...$ (inline, no leading/trailing space)
+  // Match $$...$$ (display) or $...$ (inline, allowing optional inner spaces
+  // when the inner expression actually looks like math rather than currency).
   const tokenRegex =
-    /(\$\$[\s\S]+?\$\$|(?<!\\)\$(?!\s)(?:\\\$|[^$\n])+?(?<!\s)(?<!\\)\$)/g;
+    /(\$\$[\s\S]+?\$\$|(?<!\\)\$(?:\\\$|[^$\n])+?(?<!\\)\$)/g;
 
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = tokenRegex.exec(normalized)) !== null) {
-    if (match.index > lastIndex) {
-      const textChunk = normalized.slice(lastIndex, match.index);
-      segments.push(...parsePlainWithBareLatex(textChunk));
-    }
-
     const raw = match[0];
+
     if (raw.startsWith("$$") && raw.endsWith("$$")) {
+      if (match.index > lastIndex) {
+        const textChunk = normalized.slice(lastIndex, match.index);
+        segments.push(...parsePlainWithBareLatex(textChunk));
+      }
       const expr = normalizeLatex(raw.slice(2, -2));
       if (expr) {
         segments.push({ type: "math", value: expr, display: true });
       }
-    } else if (raw.startsWith("$") && raw.endsWith("$")) {
-      const expr = normalizeLatex(raw.slice(1, -1));
-      if (expr) {
-        segments.push({ type: "math", value: expr, display: false });
-      }
+      lastIndex = tokenRegex.lastIndex;
+      continue;
     }
 
-    lastIndex = tokenRegex.lastIndex;
+    if (raw.startsWith("$") && raw.endsWith("$")) {
+      const innerRaw = raw.slice(1, -1);
+      const hasOuterSpace = /^\s|\s$/.test(innerRaw);
+      const expr = normalizeLatex(innerRaw);
+
+      // Ignore obvious currency like `$ 500` or `$50 and $60`
+      if (
+        !expr ||
+        isLikelyCurrencyRange(expr) ||
+        (hasOuterSpace && !/[\\^_=+\-*/<>()[\]{}|]/.test(expr))
+      ) {
+        continue;
+      }
+
+      if (match.index > lastIndex) {
+        const textChunk = normalized.slice(lastIndex, match.index);
+        segments.push(...parsePlainWithBareLatex(textChunk));
+      }
+
+      segments.push({ type: "math", value: expr, display: false });
+      lastIndex = tokenRegex.lastIndex;
+    }
   }
 
   if (lastIndex < normalized.length) {

@@ -83,9 +83,12 @@ export default function QuizPageInner() {
   const [timeLeft, setTimeLeft] = useState<number>(0);
   const timeLeftRef = useRef<number>(0);
   const resumedRef = useRef(false);
-  const [generatingDiagram, setGeneratingDiagram] = useState(false);
+  const [generatingIndices, setGeneratingIndices] = useState<
+    Record<number, boolean>
+  >({});
   const attemptedDiagramsRef = useRef<Set<string>>(new Set());
   const activeQuestionIndexRef = useRef<number>(0);
+  const generatingDiagram = Boolean(generatingIndices[currentQuestion]);
   const [diagramZoomOpen, setDiagramZoomOpen] = useState(false);
   const [expandedExplanations, setExpandedExplanations] = useState<
     Record<number, boolean>
@@ -273,7 +276,8 @@ export default function QuizPageInner() {
   }, [currentQuestion]);
 
   const handleGenerateDiagram = async (
-    targetIndex: number = currentQuestion
+    targetIndex: number = currentQuestion,
+    { silent = false }: { silent?: boolean } = {}
   ) => {
     const activeQuestion = quizQuestions?.[targetIndex];
     if (!activeQuestion || activeQuestion.imageUrl || activeQuestion.diagramSvg) {
@@ -283,7 +287,7 @@ export default function QuizPageInner() {
     const attemptKey = activeQuestion.questionId ?? `idx_${targetIndex}`;
     attemptedDiagramsRef.current.add(attemptKey);
 
-    setGeneratingDiagram(true);
+    setGeneratingIndices((prev) => ({ ...prev, [targetIndex]: true }));
     try {
       const res = await fetch("/api/generate-diagram", {
         method: "POST",
@@ -309,37 +313,37 @@ export default function QuizPageInner() {
       // Always write back to the captured targetIndex to avoid stale-closure
       // overwrites if the user navigated while the diagram was generating.
       updateQuestionDiagram(targetIndex, cleanSvg);
-      if (activeQuestionIndexRef.current === targetIndex) {
+      if (!silent && activeQuestionIndexRef.current === targetIndex) {
         toast.success("Diagram generated!");
       }
     } catch (error) {
       console.error("Diagram generation error:", error);
-      if (activeQuestionIndexRef.current === targetIndex) {
+      if (!silent && activeQuestionIndexRef.current === targetIndex) {
         toast.error("Could not generate a diagram for this question.");
       }
     } finally {
-      setGeneratingDiagram(false);
+      setGeneratingIndices((prev) => {
+        const next = { ...prev };
+        delete next[targetIndex];
+        return next;
+      });
     }
   };
 
-  // Auto-trigger missing diagrams on question load (strictly for questions
-  // marked `requiresDiagram === true`), at most once per question.
+  // Auto-trigger missing diagrams on question load AND silently prefetch the
+  // next required diagram so it appears instantly when the user clicks Next.
   useEffect(() => {
     if (showResult || isPaused) return;
-    const activeQuestion = quizQuestions?.[currentQuestion];
-    if (
-      !activeQuestion ||
-      activeQuestion.requiresDiagram !== true ||
-      activeQuestion.imageUrl ||
-      activeQuestion.diagramSvg
-    ) {
-      return;
+    const targets = [currentQuestion, currentQuestion + 1];
+    for (const idx of targets) {
+      const q = quizQuestions?.[idx];
+      if (!q || q.requiresDiagram !== true || q.imageUrl || q.diagramSvg) {
+        continue;
+      }
+      const attemptKey = q.questionId ?? `idx_${idx}`;
+      if (attemptedDiagramsRef.current.has(attemptKey)) continue;
+      void handleGenerateDiagram(idx, { silent: idx !== currentQuestion });
     }
-
-    const attemptKey = activeQuestion.questionId ?? `idx_${currentQuestion}`;
-    if (attemptedDiagramsRef.current.has(attemptKey)) return;
-
-    void handleGenerateDiagram(currentQuestion);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentQuestion, quizQuestions, showResult, isPaused]);
 
@@ -1604,7 +1608,7 @@ export default function QuizPageInner() {
                     </Button>
                   </div>
                   <div
-                    className="w-full max-w-2xl mx-auto cursor-zoom-in [&_svg]:w-full [&_svg]:h-auto"
+                    className="w-full max-w-2xl mx-auto overflow-hidden cursor-zoom-in [&_svg]:block [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-80"
                     onClick={() => setDiagramZoomOpen(true)}
                     dangerouslySetInnerHTML={{
                       __html: sanitizeSvg(question.diagramSvg) || "",

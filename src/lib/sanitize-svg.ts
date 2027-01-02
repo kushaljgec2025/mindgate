@@ -1,11 +1,20 @@
 /**
- * Lightweight SVG sanitizer to strip unsafe elements/attributes before
- * rendering inline SVG markup with dangerouslySetInnerHTML.
+ * Lightweight SVG sanitizer & normalizer to strip unsafe elements/attributes
+ * and ensure consistent responsive rendering before injecting inline SVG
+ * markup with dangerouslySetInnerHTML.
  */
 export function sanitizeSvg(rawSvg?: string | null): string | null {
   if (!rawSvg || typeof rawSvg !== "string") return null;
 
   let svg = rawSvg.trim();
+
+  // Handle doubly-escaped newlines/quotes occasionally returned inside JSON strings
+  if (svg.includes("\\n") && !svg.includes("\n")) {
+    svg = svg.replace(/\\n/g, "\n");
+  }
+  if (svg.includes('\\"') && !svg.includes('"')) {
+    svg = svg.replace(/\\"/g, '"');
+  }
 
   // Strip optional markdown code fences if an LLM includes them
   svg = svg.replace(/^```(?:svg|xml|html)?\s*/i, "").replace(/\s*```$/i, "").trim();
@@ -28,6 +37,32 @@ export function sanitizeSvg(rawSvg?: string | null): string | null {
     .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, "")
     .replace(/(href|xlink:href)\s*=\s*(['"])\s*(?!#)[^'"]*\2/gi, "")
     .replace(/javascript:/gi, "");
+
+  // Normalize the opening <svg ...> tag so it always renders responsively
+  const openTagMatch = svg.match(/^<svg\b([^>]*)>/i);
+  if (openTagMatch) {
+    let attrs = openTagMatch[1] || "";
+
+    if (!/\bxmlns\s*=/i.test(attrs)) {
+      attrs += ' xmlns="http://www.w3.org/2000/svg"';
+    }
+
+    if (!/\bviewBox\s*=/i.test(attrs)) {
+      const widthMatch = attrs.match(/\bwidth\s*=\s*["']\s*(\d+(?:\.\d+)?)(?:px)?\s*["']/i);
+      const heightMatch = attrs.match(/\bheight\s*=\s*["']\s*(\d+(?:\.\d+)?)(?:px)?\s*["']/i);
+      const w = widthMatch ? Number(widthMatch[1]) : 600;
+      const h = heightMatch ? Number(heightMatch[1]) : 260;
+      const safeW = Number.isFinite(w) && w > 0 ? w : 600;
+      const safeH = Number.isFinite(h) && h > 0 ? h : 260;
+      attrs += ` viewBox="0 0 ${safeW} ${safeH}"`;
+    }
+
+    if (!/\bpreserveAspectRatio\s*=/i.test(attrs)) {
+      attrs += ' preserveAspectRatio="xMidYMid meet"';
+    }
+
+    svg = `<svg${attrs}>` + svg.slice(openTagMatch[0].length);
+  }
 
   return svg;
 }

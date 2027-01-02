@@ -161,6 +161,7 @@ Format rules:
    - Use inline math delimiters \`$...$\` (e.g., \`$O(n \\log n)$\`, \`$T(n) = 2T(n/2) + n \\log n$\`, \`$\\frac{V_2}{V_1} = \\frac{N_2}{N_1}$\`, \`$\\nabla \\cdot B = 0$\`, \`$\\int_0^{\\pi} \\sin(x)\\,dx$\`, \`$R_{th}$\`, \`$\\Theta(n \\log^2 n)$\`).
    - Use display math delimiters \`$$...$$\` for standalone multi-line or large equations when helpful.
    - NEVER write math as plain English like "integral of sin x from 0 to pi" or "x squared over 2" — ALWAYS use LaTeX (\`$\\int_0^\\pi \\sin x\\,dx$\`, \`$\\frac{x^2}{2}$\`).
+   - Do NOT put spaces right inside \`$...$\` (write \`$x^2 + 1$\`, NOT \`$ x^2 + 1 $\`) and NEVER wrap plain English prose inside \`$...$\`.
    - Inside JSON strings, remember to properly escape backslashes (e.g., \`"\\\\frac{a}{b}"\`, \`"\\\\sqrt{x}"\`).
 5. \`requiresDiagram\`: set to \`true\` **ONLY** when the question genuinely needs a visual diagram/image to be solved (like GATE image-based questions: logic circuits, BST/heaps, graphs, DFA/NFA automata, ER diagrams, deadlock RAG, CPU pipeline timing, op-amp/RLC/transformer circuits, beams/FBDs, P-V/T-S cycles, control block diagrams, bridges, etc.). Set to \`false\` for pure theory, formulas, definitions, or text/math-only questions.
 6. Do NOT force diagrams onto every question — mark \`requiresDiagram: true\` only for ~20%–35% of questions in diagram-friendly topics (and 0 for pure theory/math topics).
@@ -332,12 +333,14 @@ ${optionsText}
 - **Context / Explanation (do NOT reveal the final answer on the diagram if it would spoil the question):** ${input.explanation || "None"}
 
 Strict SVG rules:
-1. Root tag must be \`<svg viewBox="0 0 600 260" xmlns="http://www.w3.org/2000/svg">...</svg>\`.
+1. Root tag must be \`<svg viewBox="0 0 600 260" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">...</svg>\` (do NOT put tiny fixed pixel width/height that clips content).
 2. Transparent background (no solid white rectangle covering the canvas) so it fits a dark UI.
-3. High-contrast dark-mode colors: primary strokes \`#e5e7eb\`, accents \`#f59e0b\` (amber) and \`#60a5fa\` (blue), node fills \`#1f2937\`, text \`#f8fafc\`.
-4. Clean \`font-family="sans-serif"\` labels (12px–16px). Keep elements spaced so labels never overlap.
-5. No \`<script>\`, \`<foreignObject>\`, external images, or event handlers.
-6. Return valid JSON matching the schema with \`diagramSvg\` and a brief 1-sentence \`caption\`.
+3. High-contrast dark-mode colors: primary strokes \`#e5e7eb\` (\`stroke-width="2"\`), accents \`#f59e0b\` (amber) and \`#60a5fa\` (blue), node fills \`#1f2937\`, text \`#f8fafc\`.
+4. Keep ALL coordinates strictly inside \`x: 20..580\` and \`y: 20..240\` so nothing is ever cut off.
+5. Clean \`font-family="sans-serif"\` labels (12px–15px) using \`text-anchor="middle"\` and \`dominant-baseline="middle"\`. Keep elements generously spaced so labels never overlap.
+6. Every XML tag must be properly closed (self-closing \`/>\` for \`<line/>\`, \`<circle/>\`, \`<rect/>\`, \`<path/>\`). Escape \`&\` as \`&amp;\`, \`<\` as \`&lt;\`, \`>\` as \`&gt;\` inside \`<text>\` nodes.
+7. No \`<script>\`, \`<foreignObject>\`, external images, or event handlers.
+8. Return valid JSON matching the schema with \`diagramSvg\` and a brief 1-sentence \`caption\`.
 `,
       config: {
         responseMimeType: "application/json",
