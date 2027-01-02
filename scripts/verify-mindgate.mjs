@@ -679,7 +679,7 @@ runTest("QuizPageInner.tsx wires Pause, Blur Overlay, Skip, Explain, History & D
     ["Image Reference (used in this explanation):", "Image-based explanation reference"],
     ["addCompletedTest(", "Completed quiz history save"],
     ["clearPausedTest()", "Draft clear on submit"],
-    ["/api/user-stats", "Server-side Appwrite stats endpoint"],
+    ["/api/quiz/submit", "Authoritative server-side quiz submission endpoint"],
     ["/api/paused-test", "Appwrite paused-test endpoint"],
     ["markedForReview", "Mark for Later state & persistence"],
     ["Check Overview", "Last-question Check Overview button"],
@@ -799,6 +799,119 @@ runTest("QuizPageInner.tsx uses MathText, layout.tsx imports katex CSS, AIModel 
   assert.ok(layoutSrc.includes("katex/dist/katex.min.css"), "Missing KaTeX CSS import in layout.tsx");
   assert.ok(mathCompSrc.includes("katex.renderToString"), "Missing katex.renderToString in MathText.tsx");
   assert.ok(aiModelSrc.includes("LaTeX Math Formatting"), "Missing LaTeX prompt instructions in AIModel.ts");
+});
+
+// ---------------------------------------------------------------------------
+// 10. Security Audit Verification Tests (Zero Client-Side Answer Leakage)
+// ---------------------------------------------------------------------------
+console.log("\n[10] Security Audit Tests (src/lib/secure-quiz-cookie.ts)");
+
+const {
+  stripSensitiveQuestionFields,
+  sealSolutionKey,
+  unsealSolutionKey,
+  splitIntoChunks,
+} = loadTsModule(path.join(ROOT, "src/lib/secure-quiz-cookie.ts"));
+
+runTest("stripSensitiveQuestionFields removes correct and explanation completely", () => {
+  const sample = branchQuestionBanks["Computer Science"].slice(0, 3);
+  const sanitized = stripSensitiveQuestionFields(sample);
+  assert.equal(sanitized.length, 3);
+  for (const q of sanitized) {
+    assert.equal("correct" in q, false, "correct must be stripped");
+    assert.equal("explanation" in q, false, "explanation must be stripped");
+    assert.ok(q.question, "question text must remain");
+    assert.equal(q.options.length, 4, "options must remain");
+  }
+});
+
+runTest("sealSolutionKey / unsealSolutionKey round-trips and rejects tampering or wrong user", () => {
+  const secret = "test-quiz-encryption-secret-32-chars!!";
+  const solutions = [
+    { questionId: "q_1", correct: 2, explanation: "Because $\\frac{1}{2}$." },
+    { questionId: "q_2", correct: 0, explanation: "By Master Theorem." },
+  ];
+  const token = sealSolutionKey("user_A", "sess_1", solutions, { secret });
+  assert.ok(!token.includes("Master Theorem"), "Ciphertext must be opaque");
+  assert.ok(!token.includes("questionId"), "Ciphertext must be opaque");
+
+  const valid = unsealSolutionKey(token, "user_A", { secret });
+  assert.ok(valid);
+  assert.equal(valid.solutions.length, 2);
+  assert.equal(valid.solutions[0].correct, 2);
+  assert.equal(typeof valid.startedAt, "number", "Expected server startedAt timestamp");
+  assert.equal(typeof valid.allowedDurationSec, "number", "Expected server allowedDurationSec");
+
+  // Wrong user rejected
+  assert.equal(unsealSolutionKey(token, "user_B", { secret }), null);
+
+  // Tampered ciphertext rejected
+  const tampered = token.slice(0, -2) + (token.endsWith("A") ? "B" : "A") + token.slice(-1);
+  assert.equal(unsealSolutionKey(tampered, "user_A", { secret }), null);
+});
+
+runTest("splitIntoChunks handles large encrypted payloads safely", () => {
+  const big = "a".repeat(8000);
+  const chunks = splitIntoChunks(big, 3400);
+  assert.equal(chunks.length, 3);
+  assert.equal(chunks.join(""), big);
+});
+
+runTest("Zustand store strips correct, explanation, score & sessionToken before localStorage persist", () => {
+  const storeSrc = fs.readFileSync(
+    path.join(ROOT, "src/app/store/quizZustandStore.js"),
+    "utf8"
+  );
+  assert.ok(storeSrc.includes("sanitizeQuestions"), "Missing sanitizeQuestions in store");
+  assert.ok(storeSrc.includes("sanitizePausedDraft"), "Missing sanitizePausedDraft in store");
+  assert.ok(storeSrc.includes("version: 2"), "Expected persist version: 2");
+  assert.ok(storeSrc.includes("migrate:"), "Expected migrate function for older snapshots");
+});
+
+runTest("API security routes exist with HttpOnly cookies and no answer key leaks", () => {
+  const genSrc = fs.readFileSync(path.join(ROOT, "src/app/api/generate/route.ts"), "utf8");
+  const startSrc = fs.readFileSync(path.join(ROOT, "src/app/api/quiz/start/route.ts"), "utf8");
+  const verifySrc = fs.readFileSync(path.join(ROOT, "src/app/api/quiz/verify/route.ts"), "utf8");
+  const submitSrc = fs.readFileSync(path.join(ROOT, "src/app/api/quiz/submit/route.ts"), "utf8");
+  const cookieSrc = fs.readFileSync(path.join(ROOT, "src/lib/secure-quiz-cookie.ts"), "utf8");
+
+  assert.ok(cookieSrc.includes("httpOnly: true"), "Cookies must be HttpOnly");
+  assert.ok(cookieSrc.includes("aes-256-gcm"), "Must use AES-256-GCM encryption");
+  assert.ok(genSrc.includes("stripSensitiveQuestionFields"), "/api/generate must strip answers");
+  assert.ok(genSrc.includes("setQuizSecurityCookies"), "/api/generate must set HttpOnly cookies");
+  assert.ok(startSrc.includes("stripSensitiveQuestionFields"), "/api/quiz/start must strip answers");
+  assert.ok(verifySrc.includes("isCorrect:"), "/api/quiz/verify must return isCorrect boolean");
+  assert.ok(!verifySrc.includes("explanation:"), "/api/quiz/verify must NOT leak explanation");
+  assert.ok(submitSrc.includes("clearQuizSecurityCookies"), "/api/quiz/submit must clear cookies");
+});
+
+runTest("attachQuestionIds generates random opaque IDs while preserving server-side fingerprint", () => {
+  const { attachQuestionIds } = loadTsModule(
+    path.join(ROOT, "src/lib/quiz-sessions.ts")
+  );
+  const sample = branchQuestionBanks["Computer Science"].slice(0, 2);
+  const run1 = attachQuestionIds(sample);
+  const run2 = attachQuestionIds(sample);
+
+  assert.notEqual(
+    run1.questions[0].questionId,
+    run2.questions[0].questionId,
+    "questionId must be randomized per session, not static/predictable"
+  );
+  assert.ok(
+    /^q_[0-9a-f]{16}$/.test(run1.questions[0].questionId),
+    "questionId must be an opaque hex token"
+  );
+  assert.equal(
+    run1.verifiableQuestions[0].fingerprint,
+    run2.verifiableQuestions[0].fingerprint,
+    "Server-side fingerprint must stay deterministic for duplicate detection"
+  );
+  assert.equal(
+    "fingerprint" in run1.questions[0],
+    false,
+    "Server-side fingerprint must not be exposed on client question objects"
+  );
 });
 
 // ---------------------------------------------------------------------------

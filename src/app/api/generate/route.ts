@@ -5,6 +5,10 @@ import {
   attachQuestionIds,
   createQuizSessionToken,
 } from "@/lib/quiz-sessions";
+import {
+  setQuizSecurityCookies,
+  stripSensitiveQuestionFields,
+} from "@/lib/secure-quiz-cookie";
 
 const ALLOWED_DIFFICULTIES = new Set(["Easy", "Medium", "Hard"]);
 
@@ -72,15 +76,32 @@ export async function POST(req: Request) {
       verifiableQuestions
     );
 
-    return NextResponse.json(
+    // Strip `correct` and `explanation` so the answer key NEVER leaks to the client.
+    const publicQuestions = stripSensitiveQuestionFields(questions);
+    const solutions = questions.map((q) => ({
+      questionId: q.questionId,
+      correct: q.correct,
+      explanation: q.explanation,
+    }));
+
+    const res = NextResponse.json(
       {
         sessionId,
-        sessionToken,
         expiresAt,
-        questions,
+        questions: publicQuestions,
       },
       { headers: { "Cache-Control": "no-store" } }
     );
+
+    setQuizSecurityCookies(res, {
+      userId,
+      sessionId,
+      sessionToken,
+      solutions,
+      expiresAt,
+    });
+
+    return res;
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to generate questions";

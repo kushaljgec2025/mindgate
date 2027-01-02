@@ -147,9 +147,7 @@ export default function PracticePage() {
       setQuizSession({
         questions: generatedQuestions,
         sessionId: Array.isArray(response) ? null : (response?.sessionId ?? null),
-        sessionToken: Array.isArray(response)
-          ? null
-          : (response?.sessionToken ?? null),
+        sessionToken: null,
       });
       router.push("/quiz");
       showToast(`Generated ${generatedQuestions.length} questions!`, "success");
@@ -169,55 +167,56 @@ export default function PracticePage() {
     ? branchQuestionBanks[selectedStream] || []
     : [];
 
-  const startBranchQuestionBank = () => {
+  const startBranchQuestionBank = async () => {
     if (activeBank.length === 0) return;
     if (!confirmReplacePausedDraft()) return;
 
     const targetCount = questionCount[0];
     const targetDifficulty = getDifficultyLabel(difficulty[0]);
 
-    const sortPool = (list: typeof activeBank) =>
-      [...list].sort((a, b) => {
-        const diffScoreA = a.difficulty === targetDifficulty ? 0 : 1;
-        const diffScoreB = b.difficulty === targetDifficulty ? 0 : 1;
-        if (diffScoreA !== diffScoreB) return diffScoreA - diffScoreB;
-        const diagScoreA = a.diagramSvg || a.imageUrl ? 0 : 1;
-        const diagScoreB = b.diagramSvg || b.imageUrl ? 0 : 1;
-        return diagScoreA - diagScoreB;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/quiz/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          stream: selectedStream,
+          topics: selectedTopics,
+          difficulty: targetDifficulty,
+          questionCount: targetCount,
+        }),
       });
 
-    const matchingTopics =
-      selectedTopics.length > 0
-        ? sortPool(activeBank.filter((q) => selectedTopics.includes(q.topic)))
-        : sortPool(activeBank);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(data?.questions) || data.questions.length === 0) {
+        throw new Error(data?.error || "Failed to start question bank session.");
+      }
 
-    const selected = [...matchingTopics.slice(0, targetCount)];
-
-    if (selected.length < targetCount) {
-      const usedIds = new Set(selected.map((q) => q.id));
-      const extras = sortPool(activeBank.filter((q) => !usedIds.has(q.id)));
-      selected.push(...extras.slice(0, targetCount - selected.length));
+      setQuizConfig({
+        stream: selectedStream,
+        topics: selectedTopics,
+        difficulty: targetDifficulty,
+      });
+      setQuizSession({
+        questions: data.questions,
+        sessionId: data.sessionId ?? null,
+        sessionToken: null,
+      });
+      toast.success(
+        data.toppedUp
+          ? `Loaded ${data.questions.length} ${selectedStream} GATE questions (topped up from related topics).`
+          : `Loaded ${data.questions.length} ${selectedStream} GATE questions!`
+      );
+      router.push("/quiz");
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to start question bank session.";
+      toast.error(message);
+    } finally {
+      setLoading(false);
     }
-
-    setQuizConfig({
-      stream: selectedStream,
-      topics: selectedTopics,
-      difficulty: targetDifficulty,
-    });
-    // Curated local question banks do not carry a signed AI session token.
-    setQuizSession({
-      questions: selected,
-      sessionId: null,
-      sessionToken: null,
-    });
-    const toppedUp =
-      selectedTopics.length > 0 && matchingTopics.length < selected.length;
-    toast.success(
-      toppedUp
-        ? `Loaded ${selected.length} ${selectedStream} GATE questions (topped up from related topics).`
-        : `Loaded ${selected.length} ${selectedStream} GATE questions!`
-    );
-    router.push("/quiz");
   };
 
   return (

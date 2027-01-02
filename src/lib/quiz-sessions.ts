@@ -105,7 +105,10 @@ export function attachQuestionIds<
     }
 
     const fingerprint = computeQuestionFingerprint(item.question, item.options);
-    const questionId = `q_${idx + 1}_${fingerprint.slice(0, 12)}`;
+    // Opaque cryptographically random per-session questionId prevents static ID
+    // enumeration / external answer database mapping. `fingerprint` stays
+    // strictly server-side inside verifiableQuestions for duplicate detection.
+    const questionId = `q_${crypto.randomBytes(8).toString("hex")}`;
     const normalizedDifficulty =
       item.difficulty === "Easy" ||
         item.difficulty === "Medium" ||

@@ -103,6 +103,10 @@ export default function QuizPageInner() {
   const [mindGateStats, setMindGateStats] =
     useState<MindGateRankedStudent | null>(null);
   const [difficultyPersisted, setDifficultyPersisted] = useState(true);
+  // Server-revealed answer key & explanations — populated ONLY after final submission
+  const [gradedSolutions, setGradedSolutions] = useState<
+    Record<string, { correct: number; explanation: string }>
+  >({});
   const statsSubmittedRef = useRef(false);
 
   const toggleExplanation = (index: number) => {
@@ -206,22 +210,18 @@ export default function QuizPageInner() {
         }
         : answers;
 
-    const currentScore = quizQuestions.reduce((total, q, idx) => {
-      return latestAnswers[idx] === q.correct ? total + 1 : total;
-    }, 0);
-
     const remaining =
       timeLeftRef.current > 0
         ? timeLeftRef.current
         : initialTimerSeconds ?? quizQuestions.length * 2 * 60;
 
+    // Never compute or store `score`, `correct`, or `explanation` in paused drafts.
     const snapshot = {
       questions: quizQuestions,
       currentQuestion,
       answers: latestAnswers,
       skippedQuestions,
       markedForReview,
-      score: currentScore,
       timeLeft: remaining,
       status: "paused" as const,
       savedAt: new Date().toISOString(),
@@ -322,7 +322,12 @@ export default function QuizPageInner() {
     }
   };
 
-  const submitForRankings = async (latestAnswers: Record<number, number>) => {
+  const submitForRankings = async (
+    latestAnswers: Record<number, number>
+  ): Promise<{
+    serverScore: number | null;
+    solutionMap: Record<string, { correct: number; explanation: string }>;
+  }> => {
     const answerItems = quizQuestions
       .map((q, idx) => {
         const selected = latestAnswers[idx];
@@ -337,10 +342,6 @@ export default function QuizPageInner() {
           item !== null && Boolean(item.questionId)
       );
 
-    if (!sessionToken || answerItems.length === 0) {
-      return;
-    }
-
     setRankingSubmitting(true);
     setRankingError(null);
     try {
@@ -348,27 +349,66 @@ export default function QuizPageInner() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          sessionToken,
+          ...(sessionToken ? { sessionToken } : {}),
           answers: answerItems,
         }),
       });
 
       const payload = await res.json();
+      const solutionMap: Record<
+        string,
+        { correct: number; explanation: string }
+      > = {};
+      if (Array.isArray(payload?.solutions)) {
+        for (const s of payload.solutions) {
+          if (
+            s &&
+            typeof s.questionId === "string" &&
+            typeof s.correct === "number"
+          ) {
+            solutionMap[s.questionId] = {
+              correct: s.correct,
+              explanation: String(s.explanation ?? ""),
+            };
+          }
+        }
+        setGradedSolutions(solutionMap);
+      }
+
+      if (payload?.submission) {
+        setRankingSummary(payload.submission);
+      }
+
       if (!res.ok) {
-        if (payload?.submission) setRankingSummary(payload.submission);
         setRankingError(
           payload?.error ?? "Unable to update verified ranking stats."
         );
-        return;
+        return {
+          serverScore:
+            typeof payload?.sessionCorrectCount === "number"
+              ? payload.sessionCorrectCount
+              : null,
+          solutionMap,
+        };
       }
 
-      setRankingSummary(payload.submission);
       setAccuracyStats(payload.accuracyStats ?? null);
       setMindGateStats(payload.mindGateStats ?? null);
       setDifficultyPersisted(Boolean(payload.difficultyPersisted ?? true));
+
+      return {
+        serverScore:
+          typeof payload?.sessionCorrectCount === "number"
+            ? payload.sessionCorrectCount
+            : typeof payload?.submission?.validCorrect === "number"
+              ? payload.submission.validCorrect
+              : null,
+        solutionMap,
+      };
     } catch (error) {
       console.error("Ranking submission error:", error);
       setRankingError("Network error updating rankings.");
+      return { serverScore: null, solutionMap: {} };
     } finally {
       setRankingSubmitting(false);
     }
@@ -376,7 +416,8 @@ export default function QuizPageInner() {
 
   const saveTestAttempt = async (
     latestAnswers: Record<number, number>,
-    activeUserId: string
+    activeUserId: string,
+    solutionMap: Record<string, { correct: number; explanation: string }> = {}
   ) => {
     setAttemptSaveState("saving");
     const payload = {
@@ -390,15 +431,28 @@ export default function QuizPageInner() {
           ? quizConfig.topics
           : Array.from(new Set(quizQuestions.map((q) => q.topic))),
       questions: quizQuestions.map((q, idx) => {
+        const sol = q.questionId ? solutionMap[q.questionId] : undefined;
+        const resolvedCorrect =
+          typeof sol?.correct === "number"
+            ? sol.correct
+            : typeof q.correct === "number"
+              ? q.correct
+              : 0;
+        const resolvedExplanation =
+          typeof sol?.explanation === "string"
+            ? sol.explanation
+            : typeof q.explanation === "string"
+              ? q.explanation
+              : "";
         const selected =
           typeof latestAnswers[idx] === "number" ? latestAnswers[idx] : null;
         return {
           question: q.question,
           options: q.options,
-          correct: q.correct,
+          correct: resolvedCorrect,
           selectedAnswer: selected,
-          isCorrect: selected !== null && selected === q.correct,
-          explanation: q.explanation,
+          isCorrect: selected !== null && selected === resolvedCorrect,
+          explanation: resolvedExplanation,
           topic: q.topic,
           difficulty: q.difficulty,
         };
@@ -433,13 +487,10 @@ export default function QuizPageInner() {
     }
   };
 
-  const finishQuiz = (latestAnswers: Record<number, number> = answers) => {
-    const finalScore = quizQuestions.reduce((total, q, idx) => {
-      return latestAnswers[idx] === q.correct ? total + 1 : total;
-    }, 0);
+  const finishQuiz = async (
+    latestAnswers: Record<number, number> = answers
+  ) => {
     const totalAttempted = Object.keys(latestAnswers).length;
-
-    setScore(finalScore);
     setShowOverviewModal(false);
     setShowResult(true);
     setIsPaused(false);
@@ -447,53 +498,62 @@ export default function QuizPageInner() {
     clearPausedTest();
     fetch("/api/paused-test", { method: "DELETE" }).catch(() => { });
 
-    if (!statsSubmittedRef.current) {
-      statsSubmittedRef.current = true;
-      const totalQuestions = quizQuestions.length;
-      const uniqueTopics = Array.from(
-        new Set(quizQuestions.map((q) => q.topic).filter(Boolean))
-      );
-      const primaryStream =
-        quizQuestions.find((q) => q.stream)?.stream || "GATE Practice";
-      const title =
-        uniqueTopics.length === 1
-          ? uniqueTopics[0]
-          : uniqueTopics.length > 1
-            ? `${uniqueTopics[0]} + ${uniqueTopics.length - 1} more`
-            : primaryStream;
-      const accuracy =
-        totalQuestions > 0 ? Math.round((finalScore / totalQuestions) * 100) : 0;
+    if (statsSubmittedRef.current) return;
+    statsSubmittedRef.current = true;
 
-      const currentSkippedCount = Object.keys(skippedQuestions).filter(
-        (k) => latestAnswers[Number(k)] === undefined
-      ).length;
-      const currentMarkedCount = Object.keys(markedForReview).filter(
-        (k) => markedForReview[Number(k)]
-      ).length;
+    // Submit answers to server (reads HttpOnly encrypted answer-key cookie),
+    // receives authoritative score + revealed solutions ONLY after submission.
+    const { serverScore, solutionMap } = await submitForRankings(latestAnswers);
 
-      addCompletedTest({
-        id: `quiz-${Date.now()}`,
-        title,
-        stream: primaryStream,
-        totalQuestions,
-        attemptedCount: totalAttempted,
-        skippedCount: currentSkippedCount,
-        markedCount: currentMarkedCount,
-        correctCount: finalScore,
-        accuracy,
-        completedAt: new Date().toISOString(),
-      });
+    const fallbackScore = quizQuestions.reduce((total, q, idx) => {
+      const sol = q.questionId ? solutionMap[q.questionId] : undefined;
+      const correctIdx =
+        typeof sol?.correct === "number" ? sol.correct : q.correct;
+      return correctIdx !== undefined && latestAnswers[idx] === correctIdx
+        ? total + 1
+        : total;
+    }, 0);
+    const finalScore = serverScore ?? fallbackScore;
 
-      const activeUserId = user?.id || userDetails?.id || "";
+    setScore(finalScore);
 
-      // When a signed AI sessionToken exists, submit authoritatively via /api/quiz/submit
-      // so both overall & per-difficulty ranking stats stay verified and synced.
-      // Otherwise save via /api/test-attempts (for local/question-bank sessions).
-      if (sessionToken) {
-        void submitForRankings(latestAnswers);
-      }
-      void saveTestAttempt(latestAnswers, activeUserId);
-    }
+    const totalQuestions = quizQuestions.length;
+    const uniqueTopics = Array.from(
+      new Set(quizQuestions.map((q) => q.topic).filter(Boolean))
+    );
+    const primaryStream =
+      quizQuestions.find((q) => q.stream)?.stream || "GATE Practice";
+    const title =
+      uniqueTopics.length === 1
+        ? uniqueTopics[0]
+        : uniqueTopics.length > 1
+          ? `${uniqueTopics[0]} + ${uniqueTopics.length - 1} more`
+          : primaryStream;
+    const accuracy =
+      totalQuestions > 0 ? Math.round((finalScore / totalQuestions) * 100) : 0;
+
+    const currentSkippedCount = Object.keys(skippedQuestions).filter(
+      (k) => latestAnswers[Number(k)] === undefined
+    ).length;
+    const currentMarkedCount = Object.keys(markedForReview).filter(
+      (k) => markedForReview[Number(k)]
+    ).length;
+
+    addCompletedTest({
+      id: `quiz-${Date.now()}`,
+      title,
+      stream: primaryStream,
+      totalQuestions,
+      attemptedCount: totalAttempted,
+      skippedCount: currentSkippedCount,
+      markedCount: currentMarkedCount,
+      correctCount: finalScore,
+      accuracy,
+      completedAt: new Date().toISOString(),
+    });
+
+    const activeUserId = user?.id || userDetails?.id || "";
+    void saveTestAttempt(latestAnswers, activeUserId, solutionMap);
   };
 
   const handleToggleMarkForReview = () => {
@@ -994,7 +1054,19 @@ export default function QuizPageInner() {
                 {quizQuestions.map((q, index) => {
                   const userAnswerIndex = answers[index];
                   const isAnswered = userAnswerIndex !== undefined;
-                  const isCorrect = isAnswered && userAnswerIndex === q.correct;
+                  const sol = q.questionId
+                    ? gradedSolutions[q.questionId]
+                    : undefined;
+                  const resolvedCorrect =
+                    typeof sol?.correct === "number" ? sol.correct : q.correct;
+                  const resolvedExplanation =
+                    typeof sol?.explanation === "string"
+                      ? sol.explanation
+                      : q.explanation ?? "";
+                  const isCorrect =
+                    isAnswered &&
+                    resolvedCorrect !== undefined &&
+                    userAnswerIndex === resolvedCorrect;
                   const isSkipped =
                     !isAnswered && Boolean(skippedQuestions[index]);
                   const isExpanded = Boolean(expandedExplanations[index]);
@@ -1092,7 +1164,11 @@ export default function QuizPageInner() {
                                 Correct Answer
                               </p>
                               <p className="font-medium">
-                                <MathText text={q.options[q.correct]} />
+                                {resolvedCorrect !== undefined ? (
+                                  <MathText text={q.options[resolvedCorrect]} />
+                                ) : (
+                                  "Grading..."
+                                )}
                               </p>
                             </div>
                           </div>
@@ -1146,7 +1222,13 @@ export default function QuizPageInner() {
                                     : "Explanation:"}
                                 </p>
                                 <p className="text-sm text-amber-100 leading-relaxed">
-                                  <MathText text={q.explanation} />
+                                  {resolvedExplanation ? (
+                                    <MathText text={resolvedExplanation} />
+                                  ) : rankingSubmitting ? (
+                                    "Loading explanation from server..."
+                                  ) : (
+                                    "No explanation available for this question."
+                                  )}
                                 </p>
                               </div>
                             </div>

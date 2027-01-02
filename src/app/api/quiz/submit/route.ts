@@ -12,6 +12,11 @@ import {
   verifyQuizSessionToken,
 } from "@/lib/quiz-sessions";
 import {
+  clearQuizSecurityCookies,
+  readSessionTokenFromRequest,
+  readSolutionKeyFromRequest,
+} from "@/lib/secure-quiz-cookie";
+import {
   recordVerifiedQuizSubmission,
   StatsServiceError,
 } from "@/lib/stats-service";
@@ -42,14 +47,19 @@ export async function POST(req: Request) {
     answers?: unknown;
   };
 
-  if (typeof record?.sessionToken !== "string" || !record.sessionToken.trim()) {
+  // Prefer the encrypted HttpOnly cookie; fall back to body token for backward compatibility.
+  const token =
+    readSessionTokenFromRequest(req) ||
+    (typeof record?.sessionToken === "string" ? record.sessionToken.trim() : "");
+
+  if (!token) {
     return NextResponse.json(
-      { error: "Missing quiz sessionToken." },
+      { error: "Missing active quiz session." },
       { status: 400, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  const verification = verifyQuizSessionToken(record.sessionToken, userId);
+  const verification = verifyQuizSessionToken(token, userId);
   if (!verification.ok) {
     const status = verification.code === "USER_MISMATCH" ? 403 : 400;
     return NextResponse.json(
@@ -59,6 +69,22 @@ export async function POST(req: Request) {
   }
 
   const { sessionId, expiresAt, questions } = verification.payload;
+  const sealedSolutions = readSolutionKeyFromRequest(req, userId);
+  const solutions =
+    sealedSolutions?.sessionId === sessionId
+      ? sealedSolutions.solutions
+      : [];
+
+  // Server-side timing audit (derived from tamper-proof HttpOnly cookie)
+  const serverStartedAt = sealedSolutions?.startedAt ?? null;
+  const allowedDurationSec =
+    sealedSolutions?.allowedDurationSec ?? questions.length * 120;
+  const serverElapsedSec =
+    serverStartedAt !== null
+      ? Math.max(0, Math.floor((Date.now() - serverStartedAt) / 1000))
+      : null;
+  const timeExpiredOnServer =
+    serverElapsedSec !== null && serverElapsedSec > allowedDurationSec + 30;
 
   if (isSessionAlreadySubmitted(sessionId)) {
     return NextResponse.json(
@@ -83,12 +109,37 @@ export async function POST(req: Request) {
     previousFingerprints
   );
 
+  // Also compute raw session score (including repeated questions) so the
+  // Quiz Completed UI accurately shows the student's score for this test.
+  const answerMap = new Map<string, number>();
+  for (const item of submittedAnswers) {
+    if (
+      item &&
+      typeof item.questionId === "string" &&
+      typeof item.selectedIndex === "number" &&
+      Number.isInteger(item.selectedIndex)
+    ) {
+      answerMap.set(item.questionId, item.selectedIndex);
+    }
+  }
+  const sessionCorrectCount = questions.reduce((sum, q) => {
+    const picked = answerMap.get(q.questionId);
+    return picked !== undefined && picked === q.correctIndex ? sum + 1 : sum;
+  }, 0);
+
+  // If the student skipped all questions (or every question was already answered
+  // in an earlier session), return solutions & session score gracefully without
+  // inflating ranking stats.
   if (evaluation.validAttempts === 0) {
-    return NextResponse.json(
+    // Still lock & clear the session once final submission occurs so tokens cannot be replayed.
+    markSessionSubmitted(sessionId, expiresAt);
+    const res = NextResponse.json(
       {
-        error:
-          "No new valid answers were submitted. Unanswered, invalid, or duplicate questions are not counted.",
-        code: "NO_VALID_ATTEMPTS",
+        sessionId,
+        sessionCorrectCount,
+        serverElapsedSec,
+        timeExpiredOnServer,
+        solutions,
         submission: {
           validAttempts: 0,
           validCorrect: 0,
@@ -97,10 +148,15 @@ export async function POST(req: Request) {
           ignoredUnanswered: evaluation.ignoredUnanswered,
           ignoredDuplicates: evaluation.ignoredDuplicates,
           ignoredInvalid: evaluation.ignoredInvalid,
+          resultsByQuestionId: evaluation.resultsByQuestionId,
         },
+        message:
+          "No new valid answers were counted toward ranking stats.",
       },
-      { status: 400, headers: { "Cache-Control": "no-store" } }
+      { status: 200, headers: { "Cache-Control": "no-store" } }
     );
+    clearQuizSecurityCookies(res);
+    return res;
   }
 
   try {
@@ -120,11 +176,15 @@ export async function POST(req: Request) {
     markSessionSubmitted(sessionId, expiresAt);
     recordUserAnsweredFingerprints(userId, evaluation.acceptedFingerprints);
 
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         sessionId,
         updatedAt,
         difficultyPersisted,
+        sessionCorrectCount,
+        serverElapsedSec,
+        timeExpiredOnServer,
+        solutions,
         submission: {
           validAttempts: evaluation.validAttempts,
           validCorrect: evaluation.validCorrect,
@@ -140,15 +200,20 @@ export async function POST(req: Request) {
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
+    clearQuizSecurityCookies(res);
+    return res;
   } catch (error) {
     const serviceErr =
       error instanceof StatsServiceError
         ? error
         : new StatsServiceError("Failed to record quiz submission.", 500);
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         error: serviceErr.message,
         code: serviceErr.code,
+        sessionCorrectCount,
+        serverElapsedSec,
+        timeExpiredOnServer,
         submission: {
           validAttempts: evaluation.validAttempts,
           validCorrect: evaluation.validCorrect,
@@ -162,5 +227,7 @@ export async function POST(req: Request) {
       },
       { status: serviceErr.status, headers: { "Cache-Control": "no-store" } }
     );
+    clearQuizSecurityCookies(res);
+    return res;
   }
 }

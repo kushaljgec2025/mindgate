@@ -5,9 +5,11 @@ export type Question = {
   questionId?: string;
   question: string;
   options: string[];
-  correct: number;
+  /** Omitted during active quizzes; populated only after server-side submission */
+  correct?: number;
   topic: string;
-  explanation: string;
+  /** Omitted during active quizzes; populated only after server-side submission */
+  explanation?: string;
   difficulty: Difficulty;
   stream?: string;
   /** Pre-uploaded raster image URL (JPEG/PNG/WebP in Appwrite Storage or CDN) */
