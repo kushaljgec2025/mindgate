@@ -684,6 +684,8 @@ runTest("QuizPageInner.tsx wires Pause, Blur Overlay, Skip, Explain, History & D
     ["markedForReview", "Mark for Later state & persistence"],
     ["Check Overview", "Last-question Check Overview button"],
     ["Test Overview (Before Submit)", "Pre-submit Test Overview modal"],
+    ["attemptedDiagramsRef", "One-shot auto SVG diagram guard"],
+    ["updateQuestionDiagram(targetIndex, cleanSvg)", "Race-safe targetIndex diagram write"],
   ];
   for (const [needle, label] of checks) {
     assert.ok(src.includes(needle), `Missing ${label} (${needle}) in QuizPageInner.tsx`);

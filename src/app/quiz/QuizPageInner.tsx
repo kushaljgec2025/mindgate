@@ -84,6 +84,8 @@ export default function QuizPageInner() {
   const timeLeftRef = useRef<number>(0);
   const resumedRef = useRef(false);
   const [generatingDiagram, setGeneratingDiagram] = useState(false);
+  const attemptedDiagramsRef = useRef<Set<string>>(new Set());
+  const activeQuestionIndexRef = useRef<number>(0);
   const [diagramZoomOpen, setDiagramZoomOpen] = useState(false);
   const [expandedExplanations, setExpandedExplanations] = useState<
     Record<number, boolean>
@@ -266,11 +268,20 @@ export default function QuizPageInner() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [diagramZoomOpen, resultZoomQuestion, showOverviewModal]);
 
-  const handleGenerateDiagram = async () => {
-    const activeQuestion = quizQuestions?.[currentQuestion];
+  useEffect(() => {
+    activeQuestionIndexRef.current = currentQuestion;
+  }, [currentQuestion]);
+
+  const handleGenerateDiagram = async (
+    targetIndex: number = currentQuestion
+  ) => {
+    const activeQuestion = quizQuestions?.[targetIndex];
     if (!activeQuestion || activeQuestion.imageUrl || activeQuestion.diagramSvg) {
       return;
     }
+
+    const attemptKey = activeQuestion.questionId ?? `idx_${targetIndex}`;
+    attemptedDiagramsRef.current.add(attemptKey);
 
     setGeneratingDiagram(true);
     try {
@@ -295,15 +306,42 @@ export default function QuizPageInner() {
         throw new Error("Received invalid SVG diagram");
       }
 
-      updateQuestionDiagram(currentQuestion, cleanSvg);
-      toast.success("Diagram generated!");
+      // Always write back to the captured targetIndex to avoid stale-closure
+      // overwrites if the user navigated while the diagram was generating.
+      updateQuestionDiagram(targetIndex, cleanSvg);
+      if (activeQuestionIndexRef.current === targetIndex) {
+        toast.success("Diagram generated!");
+      }
     } catch (error) {
       console.error("Diagram generation error:", error);
-      toast.error("Could not generate a diagram for this question.");
+      if (activeQuestionIndexRef.current === targetIndex) {
+        toast.error("Could not generate a diagram for this question.");
+      }
     } finally {
       setGeneratingDiagram(false);
     }
   };
+
+  // Auto-trigger missing diagrams on question load (strictly for questions
+  // marked `requiresDiagram === true`), at most once per question.
+  useEffect(() => {
+    if (showResult || isPaused) return;
+    const activeQuestion = quizQuestions?.[currentQuestion];
+    if (
+      !activeQuestion ||
+      activeQuestion.requiresDiagram !== true ||
+      activeQuestion.imageUrl ||
+      activeQuestion.diagramSvg
+    ) {
+      return;
+    }
+
+    const attemptKey = activeQuestion.questionId ?? `idx_${currentQuestion}`;
+    if (attemptedDiagramsRef.current.has(attemptKey)) return;
+
+    void handleGenerateDiagram(currentQuestion);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentQuestion, quizQuestions, showResult, isPaused]);
 
   const handleSelectAnswer = (value: string) => {
     setSelectedAnswer(value);
@@ -1585,7 +1623,7 @@ export default function QuizPageInner() {
                     variant="outline"
                     size="sm"
                     disabled={generatingDiagram}
-                    onClick={handleGenerateDiagram}
+                    onClick={() => void handleGenerateDiagram(currentQuestion)}
                     className="shrink-0 bg-gray-800 border-amber-500/40 text-amber-300 hover:bg-gray-700 hover:text-amber-200"
                   >
                     {generatingDiagram ? (
