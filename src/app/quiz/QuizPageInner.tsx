@@ -1182,14 +1182,7 @@ export default function QuizPageInner() {
                           </p>
 
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                            <div
-                              className={`rounded-md border p-2 ${isCorrect
-                                  ? "border-green-500/40 bg-green-600/10 text-green-200"
-                                  : isAnswered
-                                    ? "border-red-500/40 bg-red-600/10 text-red-200"
-                                    : "border-gray-700 bg-gray-800/60 text-gray-300"
-                                }`}
-                            >
+                            <div className="rounded-md border border-yellow-500/40 bg-yellow-500/10 p-2 text-yellow-200">
                               <p className="opacity-75 mb-0.5">Your Answer</p>
                               <p className="font-medium">
                                 {isAnswered ? (
