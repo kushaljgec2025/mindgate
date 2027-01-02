@@ -1244,7 +1244,7 @@ export default function QuizPageInner() {
                                 </div>
                               ) : (
                                 <div
-                                  className="max-w-lg mx-auto cursor-zoom-in [&_svg]:w-full [&_svg]:h-auto"
+                                  className="mindgate-diagram-svg max-w-lg mx-auto overflow-hidden cursor-zoom-in"
                                   onClick={() => setResultZoomQuestion(q)}
                                   dangerouslySetInnerHTML={{
                                     __html: cleanSvg || "",
@@ -1363,7 +1363,7 @@ export default function QuizPageInner() {
                     />
                   ) : (
                     <div
-                      className="w-full [&_svg]:w-full [&_svg]:max-h-[80vh] [&_svg]:h-auto"
+                      className="mindgate-diagram-svg-zoom w-full"
                       dangerouslySetInnerHTML={{
                         __html: sanitizeSvg(resultZoomQuestion.diagramSvg) || "",
                       }}
@@ -1608,7 +1608,7 @@ export default function QuizPageInner() {
                     </Button>
                   </div>
                   <div
-                    className="w-full max-w-2xl mx-auto overflow-hidden cursor-zoom-in [&_svg]:block [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-80"
+                    className="mindgate-diagram-svg w-full max-w-2xl mx-auto overflow-hidden cursor-zoom-in"
                     onClick={() => setDiagramZoomOpen(true)}
                     dangerouslySetInnerHTML={{
                       __html: sanitizeSvg(question.diagramSvg) || "",

@@ -187,3 +187,42 @@
 .katex .sqrt-line {
   border-color: currentColor;
 }
+
+/* Scoped high-precision rendering for GATE technical SVG diagrams only
+   (never apply globally to avoid affecting Lucide icons or donut charts). */
+.mindgate-diagram-svg {
+  aspect-ratio: 600 / 260;
+}
+
+.mindgate-diagram-svg svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 20rem;
+  shape-rendering: geometricPrecision;
+  text-rendering: optimizeLegibility;
+}
+
+.mindgate-diagram-svg-zoom svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 80vh;
+  shape-rendering: geometricPrecision;
+  text-rendering: optimizeLegibility;
+}
+
+.mindgate-diagram-svg svg line,
+.mindgate-diagram-svg svg path,
+.mindgate-diagram-svg svg rect,
+.mindgate-diagram-svg svg circle,
+.mindgate-diagram-svg svg polygon,
+.mindgate-diagram-svg svg polyline,
+.mindgate-diagram-svg-zoom svg line,
+.mindgate-diagram-svg-zoom svg path,
+.mindgate-diagram-svg-zoom svg rect,
+.mindgate-diagram-svg-zoom svg circle,
+.mindgate-diagram-svg-zoom svg polygon,
+.mindgate-diagram-svg-zoom svg polyline {
+  vector-effect: non-scaling-stroke;
+}
