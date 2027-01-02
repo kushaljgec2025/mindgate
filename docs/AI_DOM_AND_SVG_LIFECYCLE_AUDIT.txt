@@ -1,0 +1,70 @@
+================================================================================
+MINDGATE — AI DOM OBFUSCATION, SVG LIFECYCLE & REVIEW UI AUDIT NOTES
+================================================================================
+Date: 2027-01-02
+Branch: feature-dev
+Note: Keep docs/ local and DO NOT push docs/ to GitHub.
+
+--------------------------------------------------------------------------------
+1. SUMMARY OF FINDINGS & ACTIONS
+--------------------------------------------------------------------------------
+[FIXED — SAFE BUG FIX]
+1. SVG Diagram Lifecycle & Race Condition (`src/app/quiz/QuizPageInner.tsx`)
+   - Finding: Previously, diagrams only generated when the user manually clicked
+     "Generate Diagram (AI)", AND `handleGenerateDiagram()` wrote the returned
+     SVG back using the stale closure value `currentQuestion`. If a user clicked
+     Next while generating, the diagram could be attached to the wrong question.
+   - Fix applied:
+     * Updated `handleGenerateDiagram(targetIndex = currentQuestion)` to capture
+       `targetIndex` before `await fetch(...)` and write via
+       `updateQuestionDiagram(targetIndex, cleanSvg)`.
+     * Added `activeQuestionIndexRef` so success/error toasts only fire if the
+       user is still viewing that question.
+     * Added a race-safe `useEffect` that auto-triggers generation on question
+       load strictly for questions where `requiresDiagram === true` and neither
+       `imageUrl` nor `diagramSvg` is already present (while `!showResult &&
+       !isPaused`).
+     * Guarded with `attemptedDiagramsRef` (`Set<string>`) so each question is
+       auto-attempted at most once (prevents infinite retries on API errors).
+       The manual button stays visible as a retry fallback if auto-gen fails.
+     * Updated button handler to `() => void handleGenerateDiagram(currentQuestion)`
+       so React's MouseEvent is never passed as `targetIndex`.
+
+[ALREADY CORRECT — NO CHANGE NEEDED]
+2. Review Mode UI Color-Coding
+   - `src/app/past-tests/page.tsx`: Correct option is always green
+     (`bg-green-600/20 border-green-500/50 text-green-200`), wrong user choice
+     is red (`bg-red-600/20 border-red-500/50 text-red-200`), and neutral
+     options use `bg-gray-800/70 border-gray-700 text-gray-300`.
+   - `src/app/quiz/QuizPageInner.tsx`: Result breakdown shows "Your Answer" in
+     green/red/gray and "Correct Answer" always in green.
+
+[INTENTIONALLY NOT IMPLEMENTED — WOULD BREAK UX OR SECURITY]
+3. Anti-AI DOM Obfuscation (`ScrambledText` with `display: 'none'` junk spans)
+   - Why NOT implemented:
+     * Does NOT stop browser-integrated AI (Gemini, Copilot, Playwright, or
+       screenshot/OCR models), which ignore `display: none` nodes or read
+       rendered text directly.
+     * Breaks KaTeX math rendering (`MathText.tsx`), copy/paste, Ctrl+F search,
+       and screen-reader accessibility.
+   - MindGate keeps real server-side security instead: answer keys and
+     explanations are stripped by `/api/generate` and `/api/quiz/start`, sealed
+     in encrypted `HttpOnly` cookies, and revealed only after submission via
+     `/api/quiz/submit`.
+
+4. Persisting `correct` & `explanation` inside `completedTests` in `localStorage`
+   - Why NOT implemented:
+     * Persisting answer keys in `localStorage` re-introduces the exact
+       historical answer-leak vulnerability addressed in the previous security
+       hardening pass.
+     * `completedTests` only needs summary metadata (score, accuracy, counts,
+       title, timestamp). Full solutions remain safely served by the
+       authenticated `GET /api/test-attempts` endpoint on `/past-tests`.
+
+--------------------------------------------------------------------------------
+2. REGRESSION TEST ADDED
+--------------------------------------------------------------------------------
+- `scripts/verify-mindgate.mjs` (Section `[8]`):
+  Added contract checks verifying `attemptedDiagramsRef` and
+  `updateQuestionDiagram(targetIndex, cleanSvg)` exist in `QuizPageInner.tsx`.
+================================================================================

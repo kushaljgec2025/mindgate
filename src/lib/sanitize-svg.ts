@@ -57,9 +57,21 @@ export function sanitizeSvg(rawSvg?: string | null): string | null {
       attrs += ` viewBox="0 0 ${safeW} ${safeH}"`;
     }
 
-    if (!/\bpreserveAspectRatio\s*=/i.test(attrs)) {
+    if (/\bpreserveAspectRatio\s*=/i.test(attrs)) {
+      // Never allow `preserveAspectRatio="none"` because it stretches diagrams
+      attrs = attrs.replace(
+        /\bpreserveAspectRatio\s*=\s*["']\s*none\s*["']/i,
+        'preserveAspectRatio="xMidYMid meet"'
+      );
+    } else {
       attrs += ' preserveAspectRatio="xMidYMid meet"';
     }
+
+    // Remove rigid inline pixel width/height attributes on the root <svg> so
+    // responsive CSS scales strictly from the viewBox proportions.
+    attrs = attrs
+      .replace(/\swidth\s*=\s*["'][^"']*["']/i, "")
+      .replace(/\sheight\s*=\s*["'][^"']*["']/i, "");
 
     svg = `<svg${attrs}>` + svg.slice(openTagMatch[0].length);
   }

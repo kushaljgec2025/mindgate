@@ -15,12 +15,37 @@ export type MathSegment =
   | { type: "math"; value: string; display: boolean };
 
 /**
+ * Repairs LaTeX commands corrupted by JSON.parse when an LLM emits a single
+ * backslash inside a JSON string:
+ *   \f + rac  -> \u000c + rac  => \frac
+ *   \t + ext  -> \u0009 + ext  => \text
+ *   \b + eta  -> \u0008 + eta  => \beta
+ *   \r + ight -> \u000d + ight => \right
+ */
+export function repairJsonEscapedLatex(input: string): string {
+  return input
+    .replace(/\u000c(?=[a-zA-Z])/g, "\\f")
+    .replace(/\u0008(?=[a-zA-Z])/g, "\\b")
+    .replace(
+      /\u0009(?=(?:text|times|theta|tau|tan|to|tfrac|tilde|triangle|top|therefore|times)\b)/g,
+      "\\t"
+    )
+    .replace(
+      /\u000d(?=(?:right|rho|Rightarrow|rightarrow|rangle|rfloor|rceil|mathrm|real)\b)/g,
+      "\\r"
+    )
+    .replace(/\u0009(?=ext\s*\{)/g, "\\t")
+    .replace(/\u0009(?=frac\s*\{)/g, "\\t");
+}
+
+/**
  * Clean up common LaTeX formatting quirks produced by LLMs inside JSON:
+ *  - Repairs JSON-corrupted control characters (\f, \t, \b, \r)
  *  - Double-escaped commands like `\\frac` -> `\frac`
  *  - Trims outer whitespace inside math delimiters
  */
 export function normalizeLatex(raw: string): string {
-  return raw
+  return repairJsonEscapedLatex(raw)
     .replace(/\\\\(?=[a-zA-Z])/g, "\\")
     .trim();
 }
@@ -47,7 +72,7 @@ function parsePlainWithBareLatex(chunk: string): MathSegment[] {
     .replace(/\\%/g, "%");
 
   const bareLatexRegex =
-    /(\\(?:d?frac|tfrac)\s*\{[^{}]*\}\s*\{[^{}]*\}|\\sqrt\s*\{[^{}]*\}|\\(?:lim|int|sum|prod)(?:_\{[^{}]*\}|_[a-zA-Z0-9])?(?:\^\{[^{}]*\}|\^[a-zA-Z0-9])?|\\(?:Theta|Omega|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|lambda|mu|nu|xi|pi|rho|sigma|tau|phi|psi|omega|Delta|Sigma|Lambda|Phi|Omega|infty|nabla|partial|approx|equiv|leq|geq|neq|times|cdot|pm|oplus|rightarrow|leftarrow|Rightarrow|to)\b)/g;
+    /(\\(?:d?frac|tfrac)\s*\{[^{}]*\}\s*\{[^{}]*\}|\\sqrt\s*\{[^{}]*\}|\\(?:vec|hat|bar|mathbf|mathrm|mathbb)\s*\{[^{}]*\}|\\(?:lim|int|sum|prod)(?:_\{[^{}]*\}|_[a-zA-Z0-9])?(?:\^\{[^{}]*\}|\^[a-zA-Z0-9])?|\\(?:Theta|Omega|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|lambda|mu|nu|xi|pi|rho|sigma|tau|phi|psi|omega|Delta|Sigma|Lambda|Phi|infty|nabla|partial|approx|equiv|leq|geq|neq|le|ge|ne|times|cdot|div|pm|mp|oplus|propto|sim|in|notin|subset|subseteq|cup|cap|forall|exists|implies|iff|rightarrow|leftarrow|Rightarrow|to|log|ln|sin|cos|tan|exp|min|max|det)\b)/g;
 
   const segments: MathSegment[] = [];
   let lastIndex = 0;
@@ -109,7 +134,7 @@ function isLikelyCurrencyRange(inner: string): boolean {
 export function splitMathSegments(input?: string | null): MathSegment[] {
   if (!input || typeof input !== "string") return [];
 
-  const normalized = normalizeMathDelimiters(input);
+  const normalized = normalizeMathDelimiters(repairJsonEscapedLatex(input));
   const segments: MathSegment[] = [];
 
   // Match $$...$$ (display) or $...$ (inline, allowing optional inner spaces

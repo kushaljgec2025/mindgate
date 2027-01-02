@@ -31,12 +31,17 @@ export default function MathText({ text, className = "" }: MathTextProps) {
           return <React.Fragment key={idx}>{seg.value}</React.Fragment>;
         }
 
-        const html = katex.renderToString(seg.value, {
-          displayMode: seg.display,
-          throwOnError: false,
-          strict: false,
-          trust: false,
-        });
+        let html = "";
+        try {
+          html = katex.renderToString(seg.value, {
+            displayMode: seg.display,
+            throwOnError: false,
+            strict: false,
+            trust: false,
+          });
+        } catch {
+          return <React.Fragment key={idx}>{seg.value}</React.Fragment>;
+        }
 
         if (seg.display) {
           return (
@@ -51,7 +56,7 @@ export default function MathText({ text, className = "" }: MathTextProps) {
         return (
           <span
             key={idx}
-            className="inline-block align-middle mx-0.5"
+            className="inline"
             dangerouslySetInnerHTML={{ __html: html }}
           />
         );

@@ -8,7 +8,7 @@ import { dark } from "@clerk/themes";
 import { Toaster } from "@/components/ui/sonner";
 import { Analytics } from "@vercel/analytics/next";
 
-const inter = Inter({ subsets: ["latin"] });
+const inter = Inter({ subsets: ["latin"], display: "swap" });
 
 export const metadata: Metadata = {
   title: "GATE Prep Master - AI-Powered GATE Preparation",

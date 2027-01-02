@@ -1,0 +1,74 @@
+================================================================================
+MINDGATE — DEEP FIX FOR MATHEMATICAL NOTATION & SVG RENDERING
+================================================================================
+Date: 2027-01-02
+Branch: feature-dev
+Note: Keep docs/ local and DO NOT push docs/ to GitHub.
+
+--------------------------------------------------------------------------------
+1. MATHEMATICAL NOTATION & TEXT RENDERING — ROOT CAUSES & FIXES
+--------------------------------------------------------------------------------
+Root Cause A: JSON.parse() corrupts single-backslash LaTeX commands
+  When Gemini emits a single backslash inside JSON (e.g. "\frac{1}{2}",
+  "\text{ns}", "\beta", "\right"), JSON.parse() silently turns:
+    - \f + rac  -> U+000C (form feed) + "rac"
+    - \t + ext  -> U+0009 (tab)       + "ext"
+    - \b + eta  -> U+0008 (backspace) + "eta"
+    - \r + ight -> U+000D (CR)        + "ight"
+  Fix (`src/lib/format-math.ts`):
+    Added `repairJsonEscapedLatex()` and run it inside both `splitMathSegments()`
+    and `normalizeLatex()` to restore those control characters back to valid
+    LaTeX commands before KaTeX renders them.
+
+Root Cause B: Inline math floated vertically off the sentence baseline
+  `src/components/MathText.tsx` used `inline-block align-middle mx-0.5` on
+  inline KaTeX spans, making numbers like `5 ns` float awkwardly above/below
+  regular English text and breaking line wrapping.
+  Fix (`src/components/MathText.tsx`):
+    Switched inline math spans to `className="inline"` (standard KaTeX
+    baseline alignment) and wrapped `katex.renderToString()` in a `try/catch`
+    safety net.
+
+Root Cause C: Bare LaTeX & stray `\text{ %}` / `\%` outside `$...$`
+  Fix (`src/lib/format-math.ts`):
+    - Strips stray bare `\text{...}` -> inner text and `\%` -> `%` outside math
+      delimiters (e.g. `20\text{ %}` -> `20 %`).
+    - Expanded `bareLatexRegex` to auto-wrap `\vec`, `\hat`, `\bar`, `\mathbf`,
+      `\mathrm`, `\mathbb`, `\log`, `\ln`, `\sin`, `\cos`, `\tan`, `\exp`,
+      `\min`, `\max`, `\det`, `\in`, `\notin`, `\subset`, `\subseteq`, `\cup`,
+      `\cap`, `\forall`, `\exists`, `\implies`, `\iff`, `\propto`, `\sim`,
+      `\mp`, `\div`, `\le`, `\ge`, `\ne`.
+    - Handles inline math with accidental inner spaces (`$ x^2 + 1 $`) while
+      still ignoring currency values (`$50 and $100 per unit`).
+
+--------------------------------------------------------------------------------
+2. SVG RENDERING & DISTORTION — ROOT CAUSES & FIXES
+--------------------------------------------------------------------------------
+Root Cause A: Universal CSS transition animated SVG elements
+  `src/app/globals.css` had `* { transition: all 0.2s ease-in-out; }`, causing
+  SVG paths, rects, and labels to jitter/morph when injected or resized.
+  Fix (`src/app/globals.css`):
+    Added `transition: none !important;` strictly scoped to
+    `.mindgate-diagram-svg`, `.mindgate-diagram-svg *`,
+    `.mindgate-diagram-svg-zoom`, and `.mindgate-diagram-svg-zoom *`.
+
+Root Cause B: Root SVG `width`/`height` and `preserveAspectRatio="none"`
+  Some AI-generated SVGs include rigid pixel `width`/`height` attributes or
+  `preserveAspectRatio="none"`, stretching diagrams inside responsive cards.
+  Fix (`src/lib/sanitize-svg.ts`):
+    - Synthesizes a `viewBox` from `width`/`height` if missing (default
+      `0 0 600 260`).
+    - Replaces `preserveAspectRatio="none"` with `xMidYMid meet` (and adds it
+      if missing).
+    - Removes rigid inline `width`/`height` attributes on the root `<svg>` tag
+      so CSS (`width: 100%; max-width: 100%; height: auto;`) scales strictly
+      from the diagram's own `viewBox` proportions.
+    - Unescapes doubly-escaped `\n` and `\"` inside JSON-decoded SVG strings.
+
+--------------------------------------------------------------------------------
+3. VERIFICATION
+--------------------------------------------------------------------------------
+  - `npx.cmd tsc --noEmit` -> 0 errors
+  - `node scripts/verify-mindgate.mjs` -> 60 passed, 0 failed
+    (includes new regression test for JSON-corrupted \f, \t, \b, \r LaTeX)
+================================================================================

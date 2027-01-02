@@ -778,6 +778,15 @@ runTest("cleans stray bare \\text{...} and \\% outside math delimiters", () => {
   assert.ok(combined.includes("50%"));
 });
 
+runTest("repairs JSON-corrupted LaTeX control characters (\\f, \\t, \\b, \\r)", () => {
+  const corrupted = "Compute $\u000crac{1}{2} + \u0008eta$ in $5\u0009ext{ ns}$";
+  const segs = splitMathSegments(corrupted);
+  const mathSegs = segs.filter((s) => s.type === "math");
+  assert.equal(mathSegs.length, 2);
+  assert.equal(mathSegs[0].value, "\\frac{1}{2} + \\beta");
+  assert.equal(mathSegs[1].value, "5\\text{ ns}");
+});
+
 runTest("KaTeX renders valid HTML for inline & display formulas with no error thrown", () => {
   const htmlInline = katex.renderToString("\\Theta(n \\log^2 n)", {
     displayMode: false,

@@ -1,0 +1,118 @@
+================================================================================
+MINDGATE — SVG OPTIMIZATION, PERFORMANCE & SECURITY GUIDE (BASIC TO ADVANCED)
+================================================================================
+Date: 2027-01-02
+Branch: feature-dev
+Note: Keep docs/ local and DO NOT push docs/ to GitHub.
+
+--------------------------------------------------------------------------------
+PART 1: BASIC CONCEPTS (PLAIN ENGLISH)
+--------------------------------------------------------------------------------
+1. What is an SVG `viewBox`?
+   An SVG is math-based (vector) artwork. `viewBox="0 0 600 260"` means the
+   drawing's internal canvas is 600 units wide by 260 units tall.
+   When a browser scales that SVG smoothly, the ratio stays the same:
+     600 / 260 = 2.3077
+   Your DevTools measurement was `672px × 291.2px`:
+     672 / 291.2 = 2.3077
+   That proves the SVG aspect ratio was NOT mathematically stretched at the
+   container level.
+
+2. What is `preserveAspectRatio="xMidYMid meet"`?
+   It tells the browser: "center the drawing and scale it proportionally so the
+   entire diagram stays visible without cropping or stretching."
+
+3. What are LCP and CLS?
+   - LCP (Largest Contentful Paint): how long until the biggest visible element
+     (like the quiz diagram or question card) finishes rendering.
+   - CLS (Cumulative Layout Shift): how much text/elements jump around while
+     fonts or images finish loading.
+
+4. Why keep quiz answers off the client?
+   Anything stored in `localStorage` or returned in initial API JSON can be read
+   in DevTools (`F12`). Answers must only be verified on the server.
+
+--------------------------------------------------------------------------------
+PART 2: INTERMEDIATE — WHAT WE VERIFIED & UPDATED IN THIS PROMPT
+--------------------------------------------------------------------------------
+1. `src/app/globals.css` (Responsive SVG Scaling)
+   - Updated `.mindgate-diagram-svg`:
+     * Added `overflow: hidden;` so stray SVG strokes never spill outside the
+       diagram frame.
+     * Changed `max-height` from `22rem` to `min(22rem, 70vh)` so diagrams stay
+       proportionally readable on short laptop/mobile screens too.
+   - Preserved `width: 100%; max-width: 100%; height: auto;` so every SVG keeps
+     its own natural `viewBox` aspect ratio.
+   - Preserved `transition: none !important;` on `.mindgate-diagram-svg*` and
+     `.mindgate-diagram-svg-zoom*` so the global `* { transition: all 0.2s }`
+     rule never animates or jitters vector shapes during render.
+   - Preserved `shape-rendering: geometricPrecision;` and
+     `text-rendering: optimizeLegibility;` for crisp curves, lines, and labels.
+
+2. `src/app/layout.tsx` (Font Loading Optimization)
+   - Updated `Inter({ subsets: ["latin"], display: "swap" })` so body text
+     displays immediately while the web font loads.
+   - Kept `import "katex/dist/katex.min.css";` globally so Next.js automatically
+     bundles and serves KaTeX fonts across `/quiz` and `/past-tests`.
+
+3. Why we did NOT hardcode `<link rel="preload">` for KaTeX `.woff2` files
+   - Next.js appends random content hashes to font filenames on every build
+     (e.g. `KaTeX_Main-Regular.a1b2c3.woff2`).
+   - Hardcoding those URLs in `<head>` causes 404 network errors after the next
+     build/deploy. Bundling `katex/dist/katex.min.css` directly in `layout.tsx`
+     lets Next.js resolve the real hashed paths safely.
+   - Likewise, `font-display: swap;` is only valid inside `@font-face` rules,
+     not inside `.katex { ... }`.
+
+--------------------------------------------------------------------------------
+PART 3: ADVANCED — ARCHITECTURE, LCP & SECURITY VERIFICATION
+--------------------------------------------------------------------------------
+1. Why the DevTools LCP showed `2,169 ms` render delay on `/quiz`
+   - `/quiz` reads the active session from Zustand (`localStorage` persistence)
+     and React client state (`QuizPageInner.tsx`).
+   - That means the browser must hydrate JavaScript and rehydrate the store
+     before painting the question and SVG. This is inherent to client-hydrated
+     session quizzes without moving active quiz state into a database-backed
+     Server Component.
+   - How MindGate already minimizes delay for users:
+     * All 31 Instant Question Bank SVGs are pre-built inline strings delivered
+       directly with the session JSON (zero extra image HTTP fetch).
+     * Phase 2 in `src/app/utils/AIModel.ts` generates required AI SVGs up front
+       inside `/api/generate`.
+     * `QuizPageInner.tsx` silently prefetches the next required diagram
+       (`currentQuestion + 1`) so it renders instantaneously when clicking Next.
+
+2. Security Architecture (Already Enforced — Verified Safe)
+   - Active quiz questions (`src/app/api/generate/route.ts` and
+     `src/app/api/quiz/start/route.ts`):
+     * `stripSensitiveQuestionFields()` removes `correct` and `explanation`
+       before sending JSON to the browser (`Cache-Control: no-store`).
+   - Encrypted server truth (`src/lib/secure-quiz-cookie.ts`):
+     * Solution keys and signed HMAC session tokens are compressed (`deflateRaw`)
+       and encrypted (`AES-256-GCM`) inside chunked `HttpOnly`, `SameSite=Lax`,
+       `Secure` (prod) cookies with server-side `startedAt` and
+       `allowedDurationSec` timestamps.
+   - Authoritative grading (`src/app/api/quiz/submit/route.ts`):
+     * Client submits only `{ questionId, selectedIndex }[]`.
+     * Server computes `sessionCorrectCount`, updates rankings, locks the
+       session via `markSessionSubmitted()`, clears cookies, and reveals
+       `solutions` ONLY after final submission (omitted on error paths).
+   - Zustand persistence (`src/app/store/quizZustandStore.js`):
+     * `version: 2` with `sanitizeQuestions()`, `sanitizePausedDraft()`,
+       `partialize`, `migrate`, and `merge` ensures `correct`, `explanation`,
+       `score`, and `sessionToken` never persist in `localStorage`.
+   - Historical cache (`src/lib/local-test-attempts.ts`):
+     * `synced: true` entries strip `questions[]` (`correct`/`explanation`)
+       immediately on sync and scrub legacy entries on read, while preserving
+       `synced: false` offline entries so users never lose unsynced results.
+
+--------------------------------------------------------------------------------
+4. VERIFICATION & GIT COMMAND (EXCLUDES docs/)
+--------------------------------------------------------------------------------
+  - `npx.cmd tsc --noEmit` -> 0 errors
+  - `node scripts/verify-mindgate.mjs` -> 60 passed, 0 failed
+
+  git add src/app/globals.css src/app/layout.tsx
+  git commit -m "perf: cap SVG diagram height to 70vh with overflow hidden and enable Inter font swap"
+  git push origin feature-dev
+================================================================================

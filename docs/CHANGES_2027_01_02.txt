@@ -1,0 +1,151 @@
+================================================================================
+MINDGATE — DAILY CHANGELOG & SUMMARY OF ALL WORK DONE
+================================================================================
+Date: 2027-01-02
+Branch: feature-dev
+Note: Keep docs/ local and DO NOT push docs/ to GitHub.
+
+--------------------------------------------------------------------------------
+1. HISTORY / LOCALSTORAGE SECURITY HARDENING
+--------------------------------------------------------------------------------
+Problem:
+  Completed tests synced to Appwrite were still cached inside localStorage key
+  `mindgate_test_attempts_${userId}` with full `questions[]` arrays containing
+  `correct` indices and `explanation` text.
+
+Changes made:
+  - `src/lib/local-test-attempts.ts`
+    * Added `sanitizeSyncedAttemptRecord(record)` which keeps summary metadata
+      (`id`, `userId`, `createdAt`, `stream`, `difficulty`, `topics`,
+      `totalQuestions`, `attemptedCount`, `correctCount`, `accuracy`) and sets
+      `questions: []`.
+    * Updated `markLocalTestAttemptSynced()` and `saveLocalTestAttempt()` so
+      `synced: true` entries never store `correct` or `explanation`.
+    * Updated `readLocalTestEntries()` to automatically scrub legacy synced
+      entries already in localStorage while preserving `synced: false` offline
+      entries so no offline quiz data is lost.
+  - `scripts/verify-mindgate.mjs`
+    * Added regression test confirming legacy synced entries are scrubbed,
+      summary fields are preserved, offline entries remain intact, and newly
+      synced entries strip `questions`.
+  - Docs created: `docs/HISTORY_SECURITY_AND_WHAT_NOT_TO_DO.txt`.
+
+--------------------------------------------------------------------------------
+2. SVG DIAGRAM LIFECYCLE, PREFETCH & RENDERING FIXES
+--------------------------------------------------------------------------------
+Problem:
+  - Required SVG diagrams did not always appear immediately on question load.
+  - `handleGenerateDiagram()` used a stale `currentQuestion` closure that could
+    attach a generated diagram to the wrong question if the user navigated.
+  - Some LLM-generated SVGs lacked `xmlns`/`viewBox`/`preserveAspectRatio` or
+    contained escaped `\n`/`\"`, causing clipping or distortion.
+  - Global CSS `aspect-ratio: 600 / 260` + `height: 100%` + `non-scaling-stroke`
+    distorted SVGs with other `viewBox` ratios.
+
+Changes made:
+  - `src/app/quiz/QuizPageInner.tsx`
+    * Replaced single `generatingDiagram` boolean with per-question
+      `generatingIndices` map.
+    * Updated `handleGenerateDiagram(targetIndex, { silent })` to capture
+      `targetIndex` before `await fetch(...)` and write back safely via
+      `updateQuestionDiagram(targetIndex, cleanSvg)`.
+    * Added `activeQuestionIndexRef` so toasts only fire for the active question.
+    * Added `attemptedDiagramsRef` one-shot guard and background prefetch for
+      `currentQuestion` + `currentQuestion + 1` (strictly for questions with
+      `requiresDiagram === true`).
+    * Scoped diagram containers with `.mindgate-diagram-svg` and
+      `.mindgate-diagram-svg-zoom` (instead of global `svg` rules).
+  - `src/lib/sanitize-svg.ts`
+    * Unescapes doubly-escaped `\n` and `\"` from JSON strings.
+    * Ensures `xmlns="http://www.w3.org/2000/svg"`, synthesizes missing
+      `viewBox` from `width`/`height` (default `0 0 600 260`), and ensures
+      `preserveAspectRatio="xMidYMid meet"`.
+  - `src/app/globals.css`
+    * Added scoped `.mindgate-diagram-svg` and `.mindgate-diagram-svg-zoom`
+      classes using `width: 100%; height: auto; max-height: 22rem;` (no forced
+      aspect ratio distortion, no `non-scaling-stroke`) with
+      `shape-rendering: geometricPrecision` and
+      `text-rendering: optimizeLegibility`.
+  - `src/app/utils/AIModel.ts`
+    * Tightened Phase 2 SVG prompt rules (`viewBox="0 0 600 260"`, coordinates
+      strictly inside `20..580` / `20..240`, self-closing XML tags,
+      `text-anchor="middle"`, escaped `&`/`<`/`>`).
+  - Docs created: `docs/AI_DOM_AND_SVG_LIFECYCLE_AUDIT.txt` (explains why fake
+    DOM scrambling and storing answers in `completedTests` were intentionally
+    skipped).
+
+--------------------------------------------------------------------------------
+3. LATEX / KATEX MATH RENDERING FIXES
+--------------------------------------------------------------------------------
+Problem:
+  - Inline math with accidental inner spaces (e.g. `$ x^2 + 1 $`) leaked raw
+    `$` delimiters into plain text.
+  - Stray bare `\text{ %}` and `\%` outside `$...$` rendered literally as
+    `20\text{ %}`.
+
+Changes made:
+  - `src/lib/format-math.ts`
+    * Updated `splitMathSegments()` to parse inline math expressions with inner
+      spaces while still ignoring currency values (e.g. `$50 and $100 per unit`).
+    * Updated `parsePlainWithBareLatex()` to strip stray bare `\text{...}` and
+      `\%` outside math delimiters (so `20\text{ %}` renders as `20 %`).
+  - `src/app/utils/AIModel.ts`
+    * Added prompt rules prohibiting inner spaces in `$...$`, plain English
+      prose inside `$...$`, and bare `\text{...}` outside `$...$`.
+  - `scripts/verify-mindgate.mjs`
+    * Added regression tests for spaced inline math, currency safety, and
+      `\text{ %}` / `\%` cleanup.
+
+--------------------------------------------------------------------------------
+4. GEMINI MODEL UPDATES & ERROR HANDLING
+--------------------------------------------------------------------------------
+Problem:
+  - `gemini-2.5-flash` hit temporary `503 UNAVAILABLE` high-demand errors.
+  - `gemini-2.0-flash` and `gemini-2.5-flash-lite` returned `404 NOT_FOUND`
+    (deprecated / unavailable to new users).
+
+Changes made:
+  - `src/app/utils/AIModel.ts`
+    * Final clean model configuration requested by user:
+      `const MODEL_NAME = "gemini-3.5-flash-lite";`
+    * Preserved `withRetry()` logic for transient errors.
+  - `src/app/api/generate/route.ts` & `src/app/api/generate-diagram/route.ts`
+    * Added proper HTTP `503` / `429` status mapping with clear user-friendly
+      messages instead of raw JSON errors.
+
+--------------------------------------------------------------------------------
+5. AI QUESTION ANSWER-KEY ACCURACY IMPROVEMENT
+--------------------------------------------------------------------------------
+Problem:
+  - Occasional wrong `correct` option index on multi-step numerical problems.
+
+Changes made:
+  - `src/app/utils/AIModel.ts`
+    * Reordered Gemini JSON `propertyOrdering` so `explanation` is generated
+      BEFORE `correct` (forces step-by-step solving prior to index selection).
+    * Added an explicit **ACCURACY SELF-CHECK** prompt rule verifying the exact
+      computed answer matches `options[correct]` with 0-based indexing.
+
+--------------------------------------------------------------------------------
+6. QUIZ COMPLETED UI UPDATE
+--------------------------------------------------------------------------------
+Changes made:
+  - `src/app/quiz/QuizPageInner.tsx`
+    * Changed the **Your Answer** box in the Quiz Completed breakdown to yellow
+      (`border-yellow-500/40 bg-yellow-500/10 text-yellow-200`).
+    * Kept the **Correct Answer** box in green
+      (`border-green-500/40 bg-green-600/10 text-green-200`).
+
+--------------------------------------------------------------------------------
+7. VERIFICATION STATUS
+--------------------------------------------------------------------------------
+  - TypeScript check: `npx.cmd tsc --noEmit` -> 0 errors
+  - Verification suite: `node scripts/verify-mindgate.mjs` -> 59 passed, 0 failed
+
+--------------------------------------------------------------------------------
+8. SUGGESTED GIT COMMAND (EXCLUDES docs/)
+--------------------------------------------------------------------------------
+  git add src/lib/local-test-attempts.ts src/lib/sanitize-svg.ts src/lib/format-math.ts src/app/globals.css src/app/quiz/QuizPageInner.tsx src/app/utils/AIModel.ts src/app/api/generate/route.ts src/app/api/generate-diagram/route.ts scripts/verify-mindgate.mjs
+  git commit -m "fix: harden history cache, SVG rendering, LaTeX parsing, and Gemini 3.5 Flash-Lite setup"
+  git push origin feature-dev
+================================================================================

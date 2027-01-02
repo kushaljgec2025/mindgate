@@ -190,18 +190,27 @@
 
 /* Scoped high-precision rendering for GATE technical SVG diagrams only
    (never apply globally to avoid affecting Lucide icons or donut charts). */
+.mindgate-diagram-svg,
+.mindgate-diagram-svg *,
+.mindgate-diagram-svg-zoom,
+.mindgate-diagram-svg-zoom * {
+  transition: none !important;
+}
+
 .mindgate-diagram-svg {
   display: flex;
   justify-content: center;
   align-items: center;
   width: 100%;
+  overflow: hidden;
 }
 
 .mindgate-diagram-svg svg {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: auto;
-  max-height: 22rem;
+  max-height: min(22rem, 70vh);
   shape-rendering: geometricPrecision;
   text-rendering: optimizeLegibility;
 }
@@ -216,6 +225,7 @@
 .mindgate-diagram-svg-zoom svg {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: auto;
   max-height: 80vh;
   shape-rendering: geometricPrecision;
