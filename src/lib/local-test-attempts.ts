@@ -77,13 +77,55 @@ export function buildLocalTestAttemptRecord(
   };
 }
 
+/**
+ * Removes sensitive answer keys (`correct` and `explanation`) and question
+ * payloads from local cache entries that have already been synced to Appwrite.
+ *
+ * Synced records are fetched fresh from the authenticated `/api/test-attempts`
+ * endpoint on `/past-tests` and `/dashboard`, while unsynced offline entries
+ * (`synced: false`) remain untouched so they can be retried without data loss.
+ */
+function sanitizeSyncedAttemptRecord(
+  record: TestAttemptRecord
+): TestAttemptRecord {
+  return {
+    ...record,
+    questions: [],
+  };
+}
+
 export function readLocalTestEntries(userId: string): LocalTestAttemptEntry[] {
   if (typeof window === "undefined" || !userId) return [];
   try {
     const raw = window.localStorage.getItem(getStorageKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+
+    // Scrub legacy synced entries that may still hold `correct`/`explanation`
+    let didScrub = false;
+    const cleaned = (parsed as LocalTestAttemptEntry[]).map((entry) => {
+      if (
+        entry &&
+        entry.synced &&
+        entry.record &&
+        Array.isArray(entry.record.questions) &&
+        entry.record.questions.length > 0
+      ) {
+        didScrub = true;
+        return {
+          ...entry,
+          record: sanitizeSyncedAttemptRecord(entry.record),
+        };
+      }
+      return entry;
+    });
+
+    if (didScrub) {
+      writeLocalTestEntries(userId, cleaned);
+    }
+
+    return cleaned;
   } catch {
     return [];
   }
@@ -110,7 +152,8 @@ export function saveLocalTestAttempt(
   const entries = readLocalTestEntries(userId).filter(
     (e) => e.record.id !== record.id
   );
-  entries.unshift({ record, synced });
+  const safeRecord = synced ? sanitizeSyncedAttemptRecord(record) : record;
+  entries.unshift({ record: safeRecord, synced });
   writeLocalTestEntries(userId, entries.slice(0, 50));
 }
 
@@ -123,7 +166,10 @@ export function markLocalTestAttemptSynced(
   const entries = readLocalTestEntries(userId).filter(
     (e) => e.record.id !== localId && e.record.id !== remoteRecord.id
   );
-  entries.unshift({ record: remoteRecord, synced: true });
+  entries.unshift({
+    record: sanitizeSyncedAttemptRecord(remoteRecord),
+    synced: true,
+  });
   writeLocalTestEntries(userId, entries.slice(0, 50));
 }
 

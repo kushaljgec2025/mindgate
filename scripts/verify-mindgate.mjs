@@ -914,6 +914,119 @@ runTest("attachQuestionIds generates random opaque IDs while preserving server-s
   );
 });
 
+runTest("local-test-attempts strips questions/answers on synced entries while preserving unsynced offline entries", () => {
+  const localMem = new Map();
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    localStorage: {
+      getItem: (k) => (localMem.has(k) ? localMem.get(k) : null),
+      setItem: (k, v) => localMem.set(k, String(v)),
+      removeItem: (k) => localMem.delete(k),
+      clear: () => localMem.clear(),
+    },
+  };
+
+  try {
+    const localMod = loadTsModule(
+      path.join(ROOT, "src/lib/local-test-attempts.ts")
+    );
+    const uid = "user_sec_test";
+    const sampleQuestion = {
+      question: "What is 2 + 2?",
+      options: ["1", "2", "3", "4"],
+      correct: 3,
+      selectedAnswer: 3,
+      isCorrect: true,
+      explanation: "Basic addition.",
+      topic: "Arithmetic",
+      difficulty: "Easy",
+    };
+
+    // 1. Seed a legacy synced entry that still has `correct` and `explanation`
+    const legacyKey = `mindgate_test_attempts_${uid}`;
+    localMem.set(
+      legacyKey,
+      JSON.stringify([
+        {
+          synced: true,
+          record: {
+            id: "remote_old_1",
+            userId: uid,
+            createdAt: "2026-12-20T00:00:00.000Z",
+            stream: "Computer Science",
+            difficulty: "Easy",
+            topics: ["Arithmetic"],
+            totalQuestions: 1,
+            attemptedCount: 1,
+            correctCount: 1,
+            accuracy: 100,
+            questions: [sampleQuestion],
+          },
+        },
+        {
+          synced: false,
+          record: {
+            id: "local_offline_1",
+            userId: uid,
+            createdAt: "2026-12-21T00:00:00.000Z",
+            stream: "Computer Science",
+            difficulty: "Easy",
+            topics: ["Arithmetic"],
+            totalQuestions: 1,
+            attemptedCount: 1,
+            correctCount: 1,
+            accuracy: 100,
+            questions: [sampleQuestion],
+          },
+        },
+      ])
+    );
+
+    const readEntries = localMod.readLocalTestEntries(uid);
+    const legacySynced = readEntries.find((e) => e.record.id === "remote_old_1");
+    const offlineEntry = readEntries.find((e) => e.record.id === "local_offline_1");
+
+    assert.equal(legacySynced.record.questions.length, 0, "Legacy synced entry must be scrubbed");
+    assert.equal(legacySynced.record.correctCount, 1, "Summary metadata must be preserved");
+    assert.equal(offlineEntry.record.questions.length, 1, "Unsynced offline entry must remain intact");
+
+    // Confirm raw localStorage itself was scrubbed
+    const rawAfterRead = localMem.get(legacyKey);
+    const parsedAfterRead = JSON.parse(rawAfterRead);
+    assert.equal(
+      parsedAfterRead.find((e) => e.record.id === "remote_old_1").record.questions.length,
+      0,
+      "Persisted localStorage must not retain synced answer keys"
+    );
+
+    // 2. markLocalTestAttemptSynced strips questions/answers from the newly synced remote record
+    localMod.markLocalTestAttemptSynced(uid, "local_offline_1", {
+      id: "remote_new_2",
+      userId: uid,
+      createdAt: "2026-12-21T00:00:00.000Z",
+      stream: "Computer Science",
+      difficulty: "Easy",
+      topics: ["Arithmetic"],
+      totalQuestions: 1,
+      attemptedCount: 1,
+      correctCount: 1,
+      accuracy: 100,
+      questions: [sampleQuestion],
+    });
+
+    const rawAfterSync = localMem.get(legacyKey);
+    const parsedAfterSync = JSON.parse(rawAfterSync);
+    const syncedNew = parsedAfterSync.find((e) => e.record.id === "remote_new_2");
+    assert.ok(syncedNew, "Synced record should be saved under remote id");
+    assert.equal(syncedNew.synced, true);
+    assert.equal(syncedNew.record.questions.length, 0, "Newly synced entry must strip questions/answers");
+    assert.equal(syncedNew.record.accuracy, 100, "Summary accuracy must remain");
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window;
+    else globalThis.window = prevWindow;
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
