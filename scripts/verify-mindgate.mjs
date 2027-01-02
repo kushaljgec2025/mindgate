@@ -787,6 +787,16 @@ runTest("repairs JSON-corrupted LaTeX control characters (\\f, \\t, \\b, \\r)", 
   assert.equal(mathSegs[1].value, "5\\text{ ns}");
 });
 
+runTest("rewrites invalid \\begin{sum}/\\begin{prod} to valid \\sum/\\prod", () => {
+  const segsInline = splitMathSegments("$f(X, Y, Z) = \\begin{sum}(1, 2, 4, 7)$");
+  assert.equal(segsInline.filter((s) => s.type === "math")[0].value, "f(X, Y, Z) = \\sum(1, 2, 4, 7)");
+
+  const segsBare = splitMathSegments("f(X, Y, Z) = \\begin{sum}(1, 2, 4, 7).");
+  const mathSeg = segsBare.find((s) => s.type === "math");
+  assert.ok(mathSeg, "Expected bare \\sum to be wrapped as math");
+  assert.equal(mathSeg.value, "\\sum");
+});
+
 runTest("KaTeX renders valid HTML for inline & display formulas with no error thrown", () => {
   const htmlInline = katex.renderToString("\\Theta(n \\log^2 n)", {
     displayMode: false,

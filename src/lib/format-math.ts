@@ -47,6 +47,11 @@ export function repairJsonEscapedLatex(input: string): string {
 export function normalizeLatex(raw: string): string {
   return repairJsonEscapedLatex(raw)
     .replace(/\\\\(?=[a-zA-Z])/g, "\\")
+    // Fix invalid LLM environments like `\begin{sum}(1,2,4)` -> `\sum(1,2,4)`
+    .replace(/\\begin\s*\{\s*sum\s*\}/gi, "\\sum")
+    .replace(/\\end\s*\{\s*sum\s*\}/gi, "")
+    .replace(/\\begin\s*\{\s*prod\s*\}/gi, "\\prod")
+    .replace(/\\end\s*\{\s*prod\s*\}/gi, "")
     .trim();
 }
 
@@ -67,9 +72,14 @@ export function normalizeMathDelimiters(input: string): string {
  */
 function parsePlainWithBareLatex(chunk: string): MathSegment[] {
   // Clean up stray bare \text{...} commands emitted outside $...$ (e.g. `20\text{ %}` -> `20 %`)
+  // and invalid environments like `\begin{sum}` / `\begin{prod}`
   const cleanedChunk = chunk
     .replace(/\\text\s*\{([^{}]*)\}/g, "$1")
-    .replace(/\\%/g, "%");
+    .replace(/\\%/g, "%")
+    .replace(/\\begin\s*\{\s*sum\s*\}/gi, "\\sum")
+    .replace(/\\end\s*\{\s*sum\s*\}/gi, "")
+    .replace(/\\begin\s*\{\s*prod\s*\}/gi, "\\prod")
+    .replace(/\\end\s*\{\s*prod\s*\}/gi, "");
 
   const bareLatexRegex =
     /(\\(?:d?frac|tfrac)\s*\{[^{}]*\}\s*\{[^{}]*\}|\\sqrt\s*\{[^{}]*\}|\\(?:vec|hat|bar|mathbf|mathrm|mathbb)\s*\{[^{}]*\}|\\(?:lim|int|sum|prod)(?:_\{[^{}]*\}|_[a-zA-Z0-9])?(?:\^\{[^{}]*\}|\^[a-zA-Z0-9])?|\\(?:Theta|Omega|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|lambda|mu|nu|xi|pi|rho|sigma|tau|phi|psi|omega|Delta|Sigma|Lambda|Phi|infty|nabla|partial|approx|equiv|leq|geq|neq|le|ge|ne|times|cdot|div|pm|mp|oplus|propto|sim|in|notin|subset|subseteq|cup|cap|forall|exists|implies|iff|rightarrow|leftarrow|Rightarrow|to|log|ln|sin|cos|tan|exp|min|max|det)\b)/g;
