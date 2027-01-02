@@ -107,7 +107,16 @@ export async function POST(req: Request) {
       error instanceof Error ? error.message : "Failed to generate questions";
     console.error("API /api/generate ERROR:", message);
 
-    const status = /429|rate|quota/i.test(message) ? 429 : 500;
-    return NextResponse.json({ error: message }, { status });
+    const isUnavailable = /503|UNAVAILABLE|high demand|overloaded/i.test(
+      message
+    );
+    const isRateLimited = /429|rate|quota/i.test(message);
+    const status = isUnavailable ? 503 : isRateLimited ? 429 : 500;
+    const friendlyError = isUnavailable
+      ? "The AI model is temporarily experiencing high demand. Please try again in a few seconds, or use the Instant Question Bank."
+      : isRateLimited
+        ? "AI rate limit reached. Please wait a moment and try again, or use the Instant Question Bank."
+        : message;
+    return NextResponse.json({ error: friendlyError }, { status });
   }
 }

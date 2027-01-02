@@ -33,10 +33,23 @@ export async function POST(req: Request) {
 
     return NextResponse.json(result);
   } catch (error) {
-    console.error("GENERATE DIAGRAM API ERROR:", error);
+    const message =
+      error instanceof Error ? error.message : "Failed to generate diagram";
+    console.error("GENERATE DIAGRAM API ERROR:", message);
+    const isUnavailable = /503|UNAVAILABLE|high demand|overloaded/i.test(
+      message,
+    );
+    const isRateLimited = /429|rate|quota/i.test(message);
+    const status = isUnavailable ? 503 : isRateLimited ? 429 : 500;
     return NextResponse.json(
-      { error: "Failed to generate diagram" },
-      { status: 500 },
+      {
+        error: isUnavailable
+          ? "Diagram AI model is temporarily busy. Please retry in a few seconds."
+          : isRateLimited
+            ? "Diagram AI rate limit reached. Please wait a moment and retry."
+            : "Failed to generate diagram",
+      },
+      { status },
     );
   }
 }

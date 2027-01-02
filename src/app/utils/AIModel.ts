@@ -12,7 +12,12 @@ type RawGeneratedQuestion = {
   difficulty?: string;
 };
 
-const MODEL_NAME = "gemini-2.5-flash";
+const MODEL_FALLBACKS = [
+  "gemini-2.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
+];
 
 function getAIClient() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -24,9 +29,43 @@ function getAIClient() {
 
 function isRetryableError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? "");
-  return /429|500|502|503|504|rate|quota|overloaded|timeout|temporarily|ECONNRESET|fetch failed|Unexpected end|JSON/i.test(
+  return /429|500|502|503|504|UNAVAILABLE|high demand|rate|quota|overloaded|timeout|temporarily|ECONNRESET|fetch failed|Unexpected end|JSON/i.test(
     msg,
   );
+}
+
+function isModelUnavailableError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /404|429|503|UNAVAILABLE|high demand|overloaded|NOT_FOUND|quota|rate/i.test(
+    msg,
+  );
+}
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  params: Omit<Parameters<typeof ai.models.generateContent>[0], "model">,
+) {
+  let lastError: unknown;
+  for (let i = 0; i < MODEL_FALLBACKS.length; i++) {
+    const model = MODEL_FALLBACKS[i];
+    try {
+      return await withRetry(
+        () => ai.models.generateContent({ ...params, model }),
+        i === 0 ? 2 : 1,
+        700,
+      );
+    } catch (error) {
+      lastError = error;
+      if (i < MODEL_FALLBACKS.length - 1 && isModelUnavailableError(error)) {
+        console.warn(
+          `Gemini model ${model} unavailable, falling back to ${MODEL_FALLBACKS[i + 1]}`,
+        );
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError;
 }
 
 async function sleep(ms: number) {
@@ -102,8 +141,7 @@ export const generateAIQuestions = async (config: {
       : config.stream;
 
   const rawQuestions = await withRetry(async () => {
-    const response = await ai.models.generateContent({
-      model: MODEL_NAME,
+    const response = await generateWithFallback(ai, {
       contents: `
 You are an expert in generating GATE exam preparation content.
 
@@ -281,8 +319,7 @@ export const generateQuestionDiagram = async (input: {
       : "N/A";
 
   return await withRetry(async () => {
-    const response = await ai.models.generateContent({
-      model: MODEL_NAME,
+    const response = await generateWithFallback(ai, {
       contents: `
 You are an expert technical illustrator for GATE exam preparation.
 
