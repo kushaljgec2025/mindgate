@@ -61,6 +61,7 @@ export default function Dashboard() {
     useState<AccuracyRankedStudent | null>(null);
   const [mindGateStats, setMindGateStats] =
     useState<MindGateRankedStudent | null>(null);
+  const [profileChecked, setProfileChecked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [recentTests, setRecentTests] = useState<TestAttemptRecord[]>([]);
   const [loadingTests, setLoadingTests] = useState(true);
@@ -93,6 +94,26 @@ export default function Dashboard() {
     setUserDetails(user);
 
     let active = true;
+    const checkProfileCompletion = async () => {
+      try {
+        const res = await fetch("/api/profile/completion", {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { profileCompleted?: boolean };
+          if (data.profileCompleted === false) {
+            router.replace("/complete-profile");
+            return;
+          }
+        }
+      } catch {
+        // Don't block dashboard on transient network errors
+      }
+      if (active) {
+        setProfileChecked(true);
+      }
+    };
+
     const fetchStats = async () => {
       try {
         // Prefer authoritative dual-ranking backend endpoint.
@@ -190,15 +211,16 @@ export default function Dashboard() {
       }
     };
 
+    void checkProfileCompletion();
     void fetchStats();
     void fetchRecentTests();
     void fetchRemotePausedTest();
     return () => {
       active = false;
     };
-  }, [user, setPausedTest, setUserDetails]);
+  }, [user, router, setPausedTest, setUserDetails]);
 
-  if (!isLoaded || !user) {
+  if (!isLoaded || !user || !profileChecked) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-900 via-black to-gray-800 p-4">
         <Header />

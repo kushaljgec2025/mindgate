@@ -4,11 +4,14 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 // This middleware will protect all routes that match the provided patterns
 const isPrivateRoute = createRouteMatcher([
   "/dashboard(.*)",
+  "/complete-profile(.*)",
+  "/profile(.*)",
   "/practice(.*)",
   "/quiz(.*)",
   "/past-tests(.*)",
   "/leaderboard(.*)",
   "/team-dashboard(.*)",
+  "/api/profile(.*)",
   "/api/generate(.*)",
   "/api/quiz(.*)",
   "/api/leaderboard(.*)",
